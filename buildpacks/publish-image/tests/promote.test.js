@@ -29,7 +29,16 @@ test('publishes the exact version before the channel and reads each write back',
       images.set(image, metadata('1.4.0'))
     },
   }
-  await promoteImages([release], client)
+  const result = await promoteImages([release], client)
+  assert.deepEqual(result, [
+    {
+      image: 'registry.invalid/app:1.4.0',
+      digest: publishedDigest,
+      type: 'stable',
+      version: '1.4.0',
+      channels: ['registry.invalid/app:stable'],
+    },
+  ])
   assert.deepEqual(writes, ['registry.invalid/app:1.4.0', 'registry.invalid/app:stable'])
   writes.length = 0
   await promoteImages([release], client)

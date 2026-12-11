@@ -73,4 +73,11 @@ export const promoteImages = async (releases, client = registry) => {
         throw new Error('Channel publication readback failed')
     }
   }
+  return writes.map(({ exact, published, plan, channels }) => ({
+    image: exact,
+    digest: published.split('@')[1],
+    type: plan.type,
+    version: plan.version,
+    channels,
+  }))
 }

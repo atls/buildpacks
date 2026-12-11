@@ -138,6 +138,8 @@ and `latestImage`. The action builds only a uniquely tagged candidate and return
 its immutable digest in the `release` output. Verify the candidate images before
 passing the collected records to `buildpacks/release-images` as the `releases`
 JSON array. An empty array performs no writes.
+Its `releases` output contains the exact version references, verified registry
+digests and the channels updated by this invocation.
 
 The supported types are pre-alpha, alpha, pre-beta, beta and stable. A prerelease
 version must start with the corresponding prerelease identifier; stable versions

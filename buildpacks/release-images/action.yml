@@ -4,6 +4,10 @@ inputs:
   releases:
     description: JSON array of verified repository, digest, type, version and optional latest records
     required: true
+outputs:
+  releases:
+    description: Published exact versions, verified digests and updated channels
+    value: ${{ steps.release.outputs.releases }}
 runs:
   using: composite
   steps:
@@ -13,7 +17,8 @@ runs:
     - uses: regclient/actions/regctl-installer@dd58ad94f76adb73d8ac1bf75ed25f01545d5b32
       with:
         release: v0.12.0
-    - shell: bash
+    - id: release
+      shell: bash
       env:
         RELEASES: ${{ inputs.releases }}
       run: node "$GITHUB_ACTION_PATH/../publish-image/promote.js"
