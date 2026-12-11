@@ -102,4 +102,32 @@ test('Pack receives the image tags and a private temporary build environment', a
   await assert.rejects(publishImage({ ...options, latestImage: '' }), {
     message: /requires both image tags/,
   })
+
+  const digest = `sha256:${'a'.repeat(64)}`
+  const releaseOptions = {
+    ...options,
+    image: undefined,
+    latestImage: undefined,
+    repository: 'ghcr.io/atls/app',
+    releaseType: 'beta',
+    releaseVersion: '1.4.0-beta.1',
+    client: { inspect: async () => ({ digest }) },
+  }
+  const release = await publishImage(releaseOptions)
+  assert.deepEqual(release, {
+    repository: 'ghcr.io/atls/app',
+    digest,
+    type: 'beta',
+    version: '1.4.0-beta.1',
+    latest: false,
+  })
+  const candidate = JSON.parse(await readFile(log, 'utf8'))
+  assert.match(candidate.args[1], /^ghcr\.io\/atls\/app:candidate-/)
+  assert.equal(candidate.args.includes('--tag'), false)
+  await rm(log)
+  await assert.rejects(
+    publishImage({ ...releaseOptions, releaseVersion: '1.4.0' }),
+    /does not match/
+  )
+  await assert.rejects(access(log), { code: 'ENOENT' })
 })

@@ -13,6 +13,10 @@ inputs:
     description: Comma-separated workspace names or globs to exclude from all workspaces
     required: false
     default: ''
+  targets:
+    description: JSON array of image targets with pathsInclude and pathsExclude
+    required: false
+    default: ''
 outputs:
   matrix:
     description: JSON array of workspace and imageName pairs
@@ -26,4 +30,5 @@ runs:
         BASE_SHA: ${{ inputs.base }}
         INCLUDE: ${{ inputs.include }}
         EXCLUDE: ${{ inputs.exclude }}
+        TARGETS: ${{ inputs.targets }}
       run: node "$GITHUB_ACTION_PATH/select.js"

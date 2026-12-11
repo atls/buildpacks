@@ -98,6 +98,23 @@ production `start` script is the shared eligibility condition for the action
 and the Yarn workspace buildpack. Image names use the existing scoped package
 normalization (`@scope/name` becomes `scope-name`).
 
+For file-based selection, pass `targets` as a JSON array with explicit image
+names and masks. This mode does not inspect languages, imports or workspace
+dependencies. Exclusions take precedence. An empty diff returns an empty matrix.
+Check out the exact accepted revision with full history and pass its comparison
+commit as `base`. Do not combine this mode with the legacy filters.
+
+```json
+[
+  {
+    "workspace": "@example/api",
+    "imageName": "api",
+    "pathsInclude": ["apps/api/**", "packages/shared/**", "yarn.lock"],
+    "pathsExclude": ["**/*.md"]
+  }
+]
+```
+
 ## Publish A Workspace Image From GitHub Actions
 
 The `buildpacks/publish-image` action runs Pack for one selected workspace.
@@ -112,6 +129,35 @@ action writes it to a private temporary file, passes that file to Pack with
 `--env-file`, and removes it after Pack exits. These values are build-time
 inputs, not image runtime environment variables. Pass `SKILLS_NPM_TOKEN`
 through the action step environment when private Yarn dependencies require it.
+
+### Verified Releases
+
+The legacy two-tag call above remains supported. For controlled releases, pass
+an untagged `repository`, `releaseType` and `releaseVersion` instead of `image`
+and `latestImage`. The action builds only a uniquely tagged candidate and returns
+its immutable digest in the `release` output. Verify the candidate images before
+passing the collected records to `buildpacks/release-images` as the `releases`
+JSON array. An empty array performs no writes.
+
+The supported types are pre-alpha, alpha, pre-beta, beta and stable. A prerelease
+version must start with the corresponding prerelease identifier; stable versions
+must not have one. Each type updates its own channel. Only stable can opt in to
+latest with `stableLatest: 'true'`; the default is false. Build metadata is retained
+in the version and encoded with an underscore in the exact registry tag.
+
+Serialize releases to the same repositories in the caller workflow using one
+GitHub Actions concurrency group without cancelling a running release. Include
+candidate verification and the release step in that group. The release step
+checks the entire input set before writes, rejects different content for an
+existing version and never moves a channel to an older version. Unmanaged channel
+tags without release metadata are rejected rather than adopted implicitly.
+
+Both actions need Node 24.8 or newer and Docker Buildx. The release action installs
+the pinned regctl tool to convert Docker manifests to OCI and attach release
+metadata. Registry writes use the existing Docker login. Multi-image and
+multi-tag updates are not an atomic registry transaction; a failed write is
+reported, and retrying the same candidate digests is supported. This does not
+restrict independent writes made outside the serialized caller workflow.
 
 ## Images
 

@@ -12,6 +12,130 @@ const actionDirectory = dirname(dirname(fileURLToPath(import.meta.url)))
 const repositoryRoot = dirname(dirname(actionDirectory))
 const yarnPath = join(repositoryRoot, '.yarn/releases/yarn.js')
 
+test('action selects configured targets from committed file changes', async (context) => {
+  const root = await mkdtemp(join(tmpdir(), 'atls-image-paths-'))
+  context.after(async () => rm(root, { recursive: true, force: true }))
+  const environment = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
+  )
+  const git = (...args) => execute('git', args, { cwd: root, env: environment })
+  await git('init', '-b', 'master')
+  await writeFile(join(root, 'README.md'), 'before')
+  await git('add', '.')
+  await git(
+    '-c',
+    'user.name=ATLS Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '-m',
+    'base'
+  )
+  const base = (await git('rev-parse', 'HEAD')).stdout.trim()
+  await mkdir(join(root, 'api'))
+  await writeFile(join(root, 'api', 'app.js'), 'change')
+  await git('add', '.')
+  await git(
+    '-c',
+    'user.name=ATLS Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '-m',
+    'change'
+  )
+  const output = join(root, 'output')
+  const targets = [
+    { workspace: 'api', imageName: 'api', pathsInclude: ['api/**'], pathsExclude: ['**/*.md'] },
+  ]
+  await execute(process.execPath, [join(actionDirectory, 'select.js')], {
+    cwd: root,
+    env: {
+      ...environment,
+      GITHUB_WORKSPACE: root,
+      GITHUB_OUTPUT: output,
+      BASE_SHA: base,
+      TARGETS: JSON.stringify(targets),
+    },
+  })
+  assert.deepEqual(JSON.parse((await readFile(output, 'utf8')).slice('matrix='.length)), targets)
+
+  const emptyOutput = join(root, 'empty-output')
+  const head = (await git('rev-parse', 'HEAD')).stdout.trim()
+  await execute(process.execPath, [join(actionDirectory, 'select.js')], {
+    cwd: root,
+    env: {
+      ...environment,
+      GITHUB_WORKSPACE: root,
+      GITHUB_OUTPUT: emptyOutput,
+      BASE_SHA: head,
+      TARGETS: JSON.stringify(targets),
+    },
+  })
+  assert.deepEqual(JSON.parse((await readFile(emptyOutput, 'utf8')).slice('matrix='.length)), [])
+  await git('mv', 'api/app.js', 'moved.js')
+  await git(
+    '-c',
+    'user.name=ATLS Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '-m',
+    'rename'
+  )
+  const renamedOutput = join(root, 'renamed-output')
+  await execute(process.execPath, [join(actionDirectory, 'select.js')], {
+    cwd: root,
+    env: {
+      ...environment,
+      GITHUB_WORKSPACE: root,
+      GITHUB_OUTPUT: renamedOutput,
+      BASE_SHA: head,
+      TARGETS: JSON.stringify(targets),
+    },
+  })
+  assert.deepEqual(
+    JSON.parse((await readFile(renamedOutput, 'utf8')).slice('matrix='.length)),
+    targets
+  )
+  await git('mv', 'moved.js', 'api/app.js')
+  await git(
+    '-c',
+    'user.name=ATLS Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '-m',
+    'restore path'
+  )
+  const beforeDeletion = (await git('rev-parse', 'HEAD')).stdout.trim()
+  await git('rm', 'api/app.js')
+  await git(
+    '-c',
+    'user.name=ATLS Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '-m',
+    'delete'
+  )
+  const deletedOutput = join(root, 'deleted-output')
+  await execute(process.execPath, [join(actionDirectory, 'select.js')], {
+    cwd: root,
+    env: {
+      ...environment,
+      GITHUB_WORKSPACE: root,
+      GITHUB_OUTPUT: deletedOutput,
+      BASE_SHA: beforeDeletion,
+      TARGETS: JSON.stringify(targets),
+    },
+  })
+  assert.deepEqual(
+    JSON.parse((await readFile(deletedOutput, 'utf8')).slice('matrix='.length)),
+    targets
+  )
+})
+
 test('action selects changed dependents and delegates include/exclude globs to Yarn', async (context) => {
   const directory = await mkdtemp(join(tmpdir(), 'atls-image-targets-fixture-'))
   const root = join(directory, 'project')

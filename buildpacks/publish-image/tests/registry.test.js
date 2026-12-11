@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { promisify } from 'node:util'
+
+import { promoteImages } from '../src/promote.js'
+import { registry } from '../src/registry.js'
+
+const execute = promisify(execFile)
+
+test(
+  'real registry preserves exact versions and rejects stale or conflicting promotion',
+  {
+    skip: !process.env.IMAGE_RELEASE_REGISTRY,
+  },
+  async (context) => {
+    const root = await mkdtemp(join(tmpdir(), 'atls-release-registry-'))
+    context.after(() => rm(root, { recursive: true, force: true }))
+    const repository = `${process.env.IMAGE_RELEASE_REGISTRY}/release-test-${Date.now()}`
+    const candidate = `${repository}:candidate`
+    const archive = join(root, 'candidate.tar')
+    const push = async () => {
+      await execute('docker', ['save', '--output', archive, candidate])
+      await execute('skopeo', [
+        'copy',
+        '--dest-tls-verify=false',
+        `docker-archive:${archive}`,
+        `docker://${candidate}`,
+      ])
+    }
+    await writeFile(join(root, 'Dockerfile'), 'FROM scratch\nCOPY marker /marker\n')
+    await writeFile(join(root, 'marker'), 'first')
+    await execute('docker', ['build', '--platform', 'linux/arm64', '--tag', candidate, root])
+    await push()
+    const first = await registry.inspect(candidate)
+    const release = { repository, digest: first.digest, type: 'stable', version: '1.4.0' }
+    await promoteImages([release])
+    const stable = await registry.inspect(`${repository}:stable`)
+    const exact = await registry.inspect(`${repository}:1.4.0`)
+    assert.equal(stable.digest, exact.digest)
+    assert.equal(await registry.inspect(`${repository}:latest`), null)
+    await promoteImages([release])
+    assert.equal((await registry.inspect(`${repository}:1.4.0`)).digest, exact.digest)
+
+    await writeFile(join(root, 'marker'), 'second')
+    await execute('docker', ['build', '--platform', 'linux/arm64', '--tag', candidate, root])
+    await push()
+    const second = await registry.inspect(candidate)
+    await assert.rejects(
+      promoteImages([{ ...release, digest: second.digest }]),
+      /different content/
+    )
+    assert.equal((await registry.inspect(`${repository}:1.4.0`)).digest, exact.digest)
+    await promoteImages([{ ...release, digest: second.digest, version: '1.3.0' }])
+    assert.equal((await registry.inspect(`${repository}:stable`)).digest, stable.digest)
+    await promoteImages([{ ...release, digest: second.digest, version: '1.5.0', latest: true }])
+    assert.equal(
+      (await registry.inspect(`${repository}:latest`)).digest,
+      (await registry.inspect(`${repository}:1.5.0`)).digest
+    )
+    await execute('docker', ['build', '--platform', 'linux/amd64', '--tag', candidate, root])
+    await push()
+    const amd64 = await registry.inspect(candidate)
+    await execute('docker', [
+      'buildx',
+      'imagetools',
+      'create',
+      '--tag',
+      `${repository}:multi`,
+      `${repository}@${second.digest}`,
+      `${repository}@${amd64.digest}`,
+    ])
+    const multi = await registry.inspect(`${repository}:multi`)
+    await promoteImages([
+      { repository, digest: multi.digest, type: 'beta', version: '2.0.0-beta.1' },
+    ])
+    const beta = await registry.inspect(`${repository}:beta`)
+    assert.deepEqual(beta.manifests.map(({ platform }) => platform.architecture).sort(), [
+      'amd64',
+      'arm64',
+    ])
+    assert.equal(
+      (await registry.inspect(`${repository}:stable`)).digest,
+      (await registry.inspect(`${repository}:1.5.0`)).digest
+    )
+    await execute('docker', ['image', 'rm', candidate])
+  }
+)
