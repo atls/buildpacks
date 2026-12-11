@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { selectTargetsByPaths } from '../src/paths.js'
+import { selectTargetsByPaths } from '../../src/paths.js'
 
 const targets = [
   {
@@ -31,7 +31,24 @@ test('skips empty diffs and excluded paths without error', () => {
 
 test('rejects invalid target masks', () => {
   assert.throws(
-    () => selectTargetsByPaths([{ pathsInclude: 'apps/**', pathsExclude: [] }], []),
-    TypeError
+    () =>
+      selectTargetsByPaths([{ imageName: 'api', pathsInclude: 'apps/**', pathsExclude: [] }], []),
+    { name: 'TypeError', message: 'pathsInclude must be an array of nonempty patterns' }
   )
+  assert.throws(
+    () => selectTargetsByPaths([{ ...targets[0], pathsExclude: [42] }], []),
+    /pathsExclude must be an array/
+  )
+})
+
+test('rejects missing or ambiguous target image names', () => {
+  assert.throws(
+    () => selectTargetsByPaths([{ pathsInclude: [], pathsExclude: [] }], []),
+    /Target requires a valid imageName/
+  )
+  assert.throws(
+    () => selectTargetsByPaths([{ ...targets[0], imageName: '../api' }], []),
+    /Target requires a valid imageName/
+  )
+  assert.throws(() => selectTargetsByPaths([targets[0], targets[0]], []), /Duplicate imageName/)
 })

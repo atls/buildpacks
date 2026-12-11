@@ -8,7 +8,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 
 const execute = promisify(execFile)
-const actionDirectory = dirname(dirname(fileURLToPath(import.meta.url)))
+const actionDirectory = fileURLToPath(new URL('../../', import.meta.url))
 const repositoryRoot = dirname(dirname(actionDirectory))
 const yarnPath = join(repositoryRoot, '.yarn/releases/yarn.js')
 

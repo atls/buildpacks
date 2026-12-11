@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { resolveImageTargets } from '../src/targets.js'
+import { resolveImageTargets } from '../../src/targets.js'
 
 const workspaces = [
   { location: '.', name: 'fixture', workspaceDependencies: [] },

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 
-import { releaseImages } from '../src/release.ts'
+import { releaseImages } from '../../src/release.ts'
 
 const digest = `sha256:${'1'.repeat(64)}`
 const publishedDigest = `sha256:${'2'.repeat(64)}`
@@ -105,47 +105,70 @@ test('an older release cannot rewind a newer channel', async () => {
 test('invalid inputs never reach registry writes', async () => {
   await Promise.all(
     [
-      { ...release, digest: 'latest' },
-      { ...release, type: 'unknown' },
-      { ...release, latest: 'true' },
-      { ...release, latest: null },
-    ].map(async (invalid) =>
-      assert.rejects(releaseImages([invalid], { inspect: async () => null }))
-    )
+      [{ ...release, digest: 'latest' }, /Expected an immutable sha256 digest/],
+      [{ ...release, type: 'unknown' }, /Unknown release type/],
+      [{ ...release, latest: 'true' }, /latest requires stable opt-in/],
+      [{ ...release, latest: null }, /latest requires stable opt-in/],
+    ].map(async ([invalid, error]) => {
+      let writes = 0
+      const client = {
+        inspect: async () => null,
+        publishVersion: async () => {
+          writes += 1
+        },
+        updateChannel: async () => {
+          writes += 1
+        },
+      }
+      await assert.rejects(releaseImages([invalid], client), error)
+      assert.equal(writes, 0)
+    })
   )
 })
 
-test('a failed version write waits for remaining writes and never updates channels', async () => {
-  const other = { ...release, repository: 'registry.invalid/other' }
-  const images = new Map()
-  let finish
-  const gate = new Promise((resolve) => {
-    finish = resolve
-  })
-  let channels = 0
-  let settled = false
-  const client = {
-    inspect: async (image) => (image.includes('@') ? candidate : (images.get(image) ?? null)),
-    publishVersion: async (image, source) => {
-      if (image.startsWith('registry.invalid/app:')) throw new Error('Rejected write')
-      await gate
-      images.set(image, metadata('1.4.0', source))
-    },
-    updateChannel: async () => {
-      channels += 1
-    },
+test(
+  'a failed version write waits for remaining writes and never updates channels',
+  { timeout: 5000 },
+  async () => {
+    const other = { ...release, repository: 'registry.invalid/other' }
+    const images = new Map()
+    let finish
+    const gate = new Promise((resolve) => {
+      finish = resolve
+    })
+    let channels = 0
+    let settled = false
+    const client = {
+      inspect: async (image) => (image.includes('@') ? candidate : (images.get(image) ?? null)),
+      publishVersion: async (image, source) => {
+        if (image.startsWith('registry.invalid/app:')) throw new Error('Rejected write')
+        await gate
+        images.set(image, metadata('1.4.0', source))
+      },
+      updateChannel: async () => {
+        channels += 1
+      },
+    }
+    const result = releaseImages([release, other], client)
+    const rejection = assert.rejects(result, AggregateError)
+    result.then(
+      () => {
+        settled = true
+      },
+      () => {
+        settled = true
+      }
+    )
+    await setImmediate()
+    try {
+      assert.equal(settled, false)
+    } finally {
+      finish()
+    }
+    await rejection
+    assert.equal(channels, 0)
   }
-  const result = releaseImages([release, other], client)
-  const rejection = assert.rejects(result, AggregateError)
-  result.catch(() => {
-    settled = true
-  })
-  await setImmediate()
-  assert.equal(settled, false)
-  finish()
-  await rejection
-  assert.equal(channels, 0)
-})
+)
 
 test('retry completes a partially written channel set without replacing the version', async () => {
   const images = new Map([[`${release.repository}@${digest}`, candidate]])

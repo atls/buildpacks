@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 
-import { releaseImages } from '../src/release.ts'
-import { registry } from '../src/registry.ts'
+import { releaseImages } from '../../src/release.ts'
+import { registry } from '../../src/registry.ts'
 
 const execute = promisify(execFile)
 
@@ -17,10 +18,22 @@ test(
     skip: !process.env.IMAGE_RELEASE_REGISTRY,
   },
   async (context) => {
+    const host = process.env.IMAGE_RELEASE_REGISTRY
+    const endpoint = URL.parse(`http://${host}`)
+    if (!endpoint || !['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)) {
+      throw new Error('Registry integration tests require a loopback test registry')
+    }
     const root = await mkdtemp(join(tmpdir(), 'atls-release-registry-'))
-    context.after(() => rm(root, { recursive: true, force: true }))
-    const repository = `${process.env.IMAGE_RELEASE_REGISTRY}/release-test-${Date.now()}`
+    const repository = `${host}/release-test-${randomUUID()}`
     const candidate = `${repository}:candidate`
+    let created = false
+    context.after(async () => {
+      try {
+        if (created) await execute('docker', ['image', 'rm', candidate])
+      } finally {
+        await rm(root, { recursive: true, force: true })
+      }
+    })
     const archive = join(root, 'candidate.tar')
     const push = async () => {
       await execute('docker', ['save', '--output', archive, candidate])
@@ -34,6 +47,7 @@ test(
     await writeFile(join(root, 'Dockerfile'), 'FROM scratch\nCOPY marker /marker\n')
     await writeFile(join(root, 'marker'), 'first')
     await execute('docker', ['build', '--platform', 'linux/arm64', '--tag', candidate, root])
+    created = true
     await push()
     const first = await registry.inspect(candidate)
     const release = { repository, digest: first.digest, type: 'stable', version: '1.4.0' }
@@ -87,6 +101,5 @@ test(
       (await registry.inspect(`${repository}:stable`)).digest,
       (await registry.inspect(`${repository}:1.5.0`)).digest
     )
-    await execute('docker', ['image', 'rm', candidate])
   }
 )
