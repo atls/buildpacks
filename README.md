@@ -80,38 +80,11 @@ The project remains the application context. Production focus does not remove
 unrelated source files or guarantee a minimal image. Without `WORKSPACE`, the
 same build, production focus and launch sequence applies to the root workspace.
 
-## Image Targets For Workflows
+## GitHub Actions
 
-The `buildpacks/image-targets` GitHub action selects image workspaces before a
-workflow invokes Pack. Pin it to a published `buildpack-root-<version>` tag.
-The action needs Node 24 and the repository-managed Yarn executable. For the
-default changed-workspace selection, check out the caller with full Git history
-and pass an exact, nonzero comparison commit as `base`. With `include` or
-`exclude`, `base` may be omitted; Yarn selects matching workspaces from all
-workspaces without running a workspace command or installing dependencies. The action returns a `matrix`
-output containing `{ workspace, imageName }` pairs, without building or
-publishing an image. A missing eligible image fails selection.
-
-With no explicit filter, Yarn selects changed workspaces and the action includes
-their dependents. A root workspace change selects all image workspaces. The
-production `start` script is the shared eligibility condition for the action
-and the Yarn workspace buildpack. Image names use the existing scoped package
-normalization (`@scope/name` becomes `scope-name`).
-
-## Publish A Workspace Image From GitHub Actions
-
-The `buildpacks/publish-image` action runs Pack for one selected workspace.
-Use `docker/metadata-action` to produce the versioned and `latest` image
-references, `docker/login-action` to authenticate, and
-`buildpacks/github-actions/setup-pack` to install Pack before calling it.
-The action accepts those two image references, the workspace name, builder,
-and buildpack. It publishes both tags using the same Pack build.
-
-Optional `buildEnv` contains newline-separated `KEY=value` entries. The
-action writes it to a private temporary file, passes that file to Pack with
-`--env-file`, and removes it after Pack exits. These values are build-time
-inputs, not image runtime environment variables. Pass `SKILLS_NPM_TOKEN`
-through the action step environment when private Yarn dependencies require it.
+- [Select image targets](buildpacks/image-targets/action.yml)
+- [Build and publish workspace images](buildpacks/publish-image/action.yml)
+- [Release verified images](buildpacks/release-images/action.yml)
 
 ## Images
 

@@ -1,0 +1,24 @@
+name: Release verified images
+description: Publish exact versions and advance allowed channels after consumer verification
+inputs:
+  releases:
+    description: JSON array of verified repository, digest, type, version and optional latest records
+    required: true
+outputs:
+  releases:
+    description: Published exact versions, verified digests and updated channels
+    value: ${{ steps.release.outputs.releases }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7.1.0
+      with:
+        node-version: '24'
+    - uses: regclient/actions/regctl-installer@dd58ad94f76adb73d8ac1bf75ed25f01545d5b32
+      with:
+        release: v0.12.0
+    - id: release
+      shell: bash
+      env:
+        RELEASES: ${{ inputs.releases }}
+      run: node "$GITHUB_ACTION_PATH/../publish-image/release.js"

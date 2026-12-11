@@ -3,10 +3,23 @@ description: Build and publish a Yarn workspace image with Pack
 inputs:
   image:
     description: Versioned image reference
-    required: true
+    required: false
   latestImage:
     description: Latest image reference
-    required: true
+    required: false
+  repository:
+    description: Untagged image repository for release mode
+    required: false
+  releaseType:
+    description: Explicit pre-alpha, alpha, pre-beta, beta or stable release
+    required: false
+  releaseVersion:
+    description: Version compatible with the selected release type
+    required: false
+  stableLatest:
+    description: Opt in to latest for a stable release
+    required: false
+    default: 'false'
   workspace:
     description: Exact Yarn workspace name
     required: true
@@ -19,6 +32,9 @@ inputs:
   buildEnv:
     description: Optional newline-separated build-time environment
     required: false
+outputs:
+  release:
+    description: Candidate release record; verify its digest before passing it to release-images
 runs:
   using: node24
   main: publish.js
