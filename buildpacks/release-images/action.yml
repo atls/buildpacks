@@ -21,4 +21,4 @@ runs:
       shell: bash
       env:
         RELEASES: ${{ inputs.releases }}
-      run: node "$GITHUB_ACTION_PATH/../publish-image/promote.js"
+      run: node "$GITHUB_ACTION_PATH/../publish-image/release.js"

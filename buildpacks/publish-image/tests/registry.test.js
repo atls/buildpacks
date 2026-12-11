@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 
-import { promoteImages } from '../src/promote.js'
-import { registry } from '../src/registry.js'
+import { releaseImages } from '../src/release.ts'
+import { registry } from '../src/registry.ts'
 
 const execute = promisify(execFile)
 
@@ -37,12 +37,12 @@ test(
     await push()
     const first = await registry.inspect(candidate)
     const release = { repository, digest: first.digest, type: 'stable', version: '1.4.0' }
-    await promoteImages([release])
+    await releaseImages([release], registry)
     const stable = await registry.inspect(`${repository}:stable`)
     const exact = await registry.inspect(`${repository}:1.4.0`)
     assert.equal(stable.digest, exact.digest)
     assert.equal(await registry.inspect(`${repository}:latest`), null)
-    await promoteImages([release])
+    await releaseImages([release], registry)
     assert.equal((await registry.inspect(`${repository}:1.4.0`)).digest, exact.digest)
 
     await writeFile(join(root, 'marker'), 'second')
@@ -50,13 +50,16 @@ test(
     await push()
     const second = await registry.inspect(candidate)
     await assert.rejects(
-      promoteImages([{ ...release, digest: second.digest }]),
+      releaseImages([{ ...release, digest: second.digest }], registry),
       /different content/
     )
     assert.equal((await registry.inspect(`${repository}:1.4.0`)).digest, exact.digest)
-    await promoteImages([{ ...release, digest: second.digest, version: '1.3.0' }])
+    await releaseImages([{ ...release, digest: second.digest, version: '1.3.0' }], registry)
     assert.equal((await registry.inspect(`${repository}:stable`)).digest, stable.digest)
-    await promoteImages([{ ...release, digest: second.digest, version: '1.5.0', latest: true }])
+    await releaseImages(
+      [{ ...release, digest: second.digest, version: '1.5.0', latest: true }],
+      registry
+    )
     assert.equal(
       (await registry.inspect(`${repository}:latest`)).digest,
       (await registry.inspect(`${repository}:1.5.0`)).digest
@@ -74,14 +77,12 @@ test(
       `${repository}@${amd64.digest}`,
     ])
     const multi = await registry.inspect(`${repository}:multi`)
-    await promoteImages([
-      { repository, digest: multi.digest, type: 'beta', version: '2.0.0-beta.1' },
-    ])
+    await releaseImages(
+      [{ repository, digest: multi.digest, type: 'beta', version: '2.0.0-beta.1' }],
+      registry
+    )
     const beta = await registry.inspect(`${repository}:beta`)
-    assert.deepEqual(beta.manifests.map(({ platform }) => platform.architecture).sort(), [
-      'amd64',
-      'arm64',
-    ])
+    assert.deepEqual([...beta.platforms].sort(), ['linux/amd64', 'linux/arm64'])
     assert.equal(
       (await registry.inspect(`${repository}:stable`)).digest,
       (await registry.inspect(`${repository}:1.5.0`)).digest

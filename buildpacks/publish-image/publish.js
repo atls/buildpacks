@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { releasePlan } from './src/releases.ts'
-import { registry, checkDigest, checkRepository } from './src/registry.js'
+import { registry } from './src/registry.ts'
+import { checkDigest, checkRepository } from './src/references.ts'
 
 export const publishImage = async ({
   image,
