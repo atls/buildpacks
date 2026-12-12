@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process'
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve as resolvePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { releasePlan } from './src/releases.ts'
@@ -15,6 +15,10 @@ export const publishImage = async ({
   workspace,
   builder,
   buildpack,
+  projectPath,
+  runImage,
+  trustExtraBuildpacks = false,
+  publish = true,
   buildEnv = '',
   repository,
   releaseType,
@@ -26,6 +30,19 @@ export const publishImage = async ({
   path = environment.GITHUB_WORKSPACE || process.cwd(),
   temporaryRoot = environment.RUNNER_TEMP || tmpdir(),
 }) => {
+  if (projectPath) {
+    if (workspace || buildpack)
+      throw new Error('A prepared project cannot override its buildpack group')
+    path = resolvePath(path, projectPath)
+    await access(join(path, 'project.toml'))
+  } else if (!workspace || !buildpack) {
+    throw new Error(
+      'A Yarn build requires workspace and buildpack, or supply a prepared project path'
+    )
+  }
+  if (!publish && (releaseType || releaseVersion || repository || stableLatest || latestImage)) {
+    throw new Error('A local build cannot accept publication inputs')
+  }
   const release = releaseType ? releasePlan(releaseType, releaseVersion, stableLatest) : null
   if (release) {
     checkRepository(repository)
@@ -34,30 +51,21 @@ export const publishImage = async ({
   } else if (repository || releaseVersion || stableLatest) {
     throw new Error('Release inputs require a release type')
   }
-  if (!image || (!release && !latestImage) || !workspace || !builder || !buildpack) {
-    throw new Error('Pack publication requires both image tags, workspace, builder, and buildpack')
+  if (!image || (publish && !release && !latestImage) || !builder) {
+    throw new Error('Pack publication requires both image tags or a release, and a builder')
   }
 
   let temporaryDirectory
 
   try {
-    const args = [
-      'build',
-      image,
-      '--builder',
-      builder,
-      '--buildpack',
-      buildpack,
-      '--path',
-      path,
-      '--env',
-      `WORKSPACE=${workspace}`,
-      '--env',
-      'SKILLS_NPM_TOKEN',
-      '--publish',
-      '--trust-builder',
-    ]
-    if (!release) args.push('--tag', latestImage)
+    const args = ['build', image, '--builder', builder]
+    if (!projectPath) args.push('--buildpack', buildpack)
+    args.push('--path', path, '--trust-builder')
+    if (trustExtraBuildpacks) args.push('--trust-extra-buildpacks')
+    if (runImage) args.push('--run-image', runImage)
+    if (workspace) args.push('--env', `WORKSPACE=${workspace}`, '--env', 'SKILLS_NPM_TOKEN')
+    if (publish) args.push('--publish')
+    if (publish && !release) args.push('--tag', latestImage)
 
     if (buildEnv) {
       temporaryDirectory = await mkdtemp(join(temporaryRoot, 'atls-pack-build-'))
@@ -110,12 +118,25 @@ export const runAction = async (environment = process.env, options = {}) => {
   ) {
     throw new Error('stableLatest must be true or false')
   }
+  if (environment.INPUT_PUBLISH && !['true', 'false'].includes(environment.INPUT_PUBLISH)) {
+    throw new Error('publish must be true or false')
+  }
+  if (
+    environment.INPUT_TRUSTEXTRABUILDPACKS &&
+    !['true', 'false'].includes(environment.INPUT_TRUSTEXTRABUILDPACKS)
+  ) {
+    throw new Error('trustExtraBuildpacks must be true or false')
+  }
   return publishImage({
     image: environment.INPUT_IMAGE,
     latestImage: environment.INPUT_LATESTIMAGE,
     workspace: environment.INPUT_WORKSPACE,
     builder: environment.INPUT_BUILDER,
     buildpack: environment.INPUT_BUILDPACK,
+    projectPath: environment.INPUT_PATH,
+    runImage: environment.INPUT_RUNIMAGE,
+    trustExtraBuildpacks: environment.INPUT_TRUSTEXTRABUILDPACKS === 'true',
+    publish: environment.INPUT_PUBLISH !== 'false',
     buildEnv: environment.INPUT_BUILDENV,
     repository: environment.INPUT_REPOSITORY,
     releaseType: environment.INPUT_RELEASETYPE,
@@ -128,6 +149,9 @@ export const runAction = async (environment = process.env, options = {}) => {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const release = await runAction()
-  if (release && process.env.GITHUB_OUTPUT)
-    await appendFile(process.env.GITHUB_OUTPUT, `release=${JSON.stringify(release)}\n`)
+  if (process.env.GITHUB_OUTPUT) {
+    const image = release ? `${release.repository}@${release.digest}` : process.env.INPUT_IMAGE
+    await appendFile(process.env.GITHUB_OUTPUT, `image=${image}\n`)
+    if (release) await appendFile(process.env.GITHUB_OUTPUT, `release=${JSON.stringify(release)}\n`)
+  }
 }

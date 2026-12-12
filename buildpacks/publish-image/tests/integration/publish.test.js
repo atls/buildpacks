@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
-import { access } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { access, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { promisify } from 'node:util'
 
 import { publishImage, runAction } from '../../publish.js'
 import { createPublisher } from '../containers/pack.js'
+
+const execute = promisify(execFile)
 
 test('legacy publication passes the selected workspace and both explicit tags to Pack', async (context) => {
   const { options, readInvocation } = await createPublisher(context)
@@ -132,4 +137,123 @@ test('an incompatible release version fails before Pack or registry access', asy
   )
   await assert.rejects(access(log), { code: 'ENOENT' })
   assert.equal(inspected, 0)
+})
+
+test('a prepared project keeps its native group and run image during a local build', async (context) => {
+  const { options, readInvocation } = await createPublisher(context)
+  const project = join(options.path, 'prepared project')
+  await mkdir(project)
+  await writeFile(join(project, 'project.toml'), '[_]\nschema-version = "0.2"\n')
+  await runAction(
+    {
+      ...options.environment,
+      INPUT_IMAGE: 'local/app:check',
+      INPUT_PATH: 'prepared project',
+      INPUT_RUNIMAGE: `registry.invalid/run@sha256:${'b'.repeat(64)}`,
+      INPUT_TRUSTEXTRABUILDPACKS: 'true',
+      INPUT_BUILDER: options.builder,
+      INPUT_BUILDENV: 'BUILD_SETTING=from-action',
+      INPUT_PUBLISH: 'false',
+    },
+    { pack: options.pack, path: options.path, temporaryRoot: options.temporaryRoot }
+  )
+  const { args, contents } = await readInvocation()
+  assert.equal(args[1], 'local/app:check')
+  assert.equal(args[args.indexOf('--path') + 1], project)
+  assert.equal(
+    args[args.indexOf('--run-image') + 1],
+    `registry.invalid/run@sha256:${'b'.repeat(64)}`
+  )
+  assert.equal(args[args.indexOf('--builder') + 1], options.builder)
+  assert.equal(args.includes('--buildpack'), false)
+  assert.equal(args.includes('--env'), false)
+  assert.equal(args.includes('--publish'), false)
+  assert.equal(args.includes('--tag'), false)
+  assert.ok(args.includes('--trust-builder'))
+  assert.ok(args.includes('--trust-extra-buildpacks'))
+  assert.equal(contents, 'BUILD_SETTING=from-action\n')
+})
+
+test('a prepared project publishes a candidate through the existing release contract', async (context) => {
+  const { options, readInvocation } = await createPublisher(context)
+  await writeFile(join(options.path, 'project.toml'), '[_]\nschema-version = "0.2"\n')
+  const digest = `sha256:${'c'.repeat(64)}`
+  const release = await publishImage({
+    ...options,
+    image: undefined,
+    latestImage: undefined,
+    workspace: undefined,
+    buildpack: undefined,
+    projectPath: '.',
+    runImage: 'registry.invalid/run:pinned',
+    repository: 'registry.invalid/prepared',
+    releaseType: 'stable',
+    releaseVersion: '2.0.0',
+    client: { inspect: async () => ({ digest }) },
+  })
+  assert.deepEqual(release, {
+    repository: 'registry.invalid/prepared',
+    digest,
+    type: 'stable',
+    version: '2.0.0',
+    latest: false,
+  })
+  const { args } = await readInvocation()
+  assert.ok(args.includes('--publish'))
+  assert.equal(args.includes('--buildpack'), false)
+  assert.equal(args.includes('--tag'), false)
+})
+
+test('mixed prepared and Yarn inputs fail without starting Pack', async (context) => {
+  const { options, log } = await createPublisher(context)
+  await assert.rejects(
+    publishImage({ ...options, projectPath: '.' }),
+    /cannot override its buildpack group/
+  )
+  await assert.rejects(access(log), { code: 'ENOENT' })
+})
+
+test('a missing prepared descriptor fails without starting Pack', async (context) => {
+  const { options, log } = await createPublisher(context)
+  await assert.rejects(
+    publishImage({ ...options, projectPath: '.', workspace: undefined, buildpack: undefined }),
+    { code: 'ENOENT' }
+  )
+  await assert.rejects(access(log), { code: 'ENOENT' })
+})
+
+test('local builds reject release and channel inputs before starting Pack', async (context) => {
+  const { options, log } = await createPublisher(context)
+  await assert.rejects(
+    publishImage({ ...options, publish: false }),
+    /cannot accept publication inputs/
+  )
+  await assert.rejects(
+    publishImage({ ...options, publish: false, latestImage: undefined, releaseType: 'stable' }),
+    /cannot accept publication inputs/
+  )
+  await assert.rejects(access(log), { code: 'ENOENT' })
+})
+
+test('the prepared-project action exposes the local image for subsequent verification', async (context) => {
+  const { options, readInvocation } = await createPublisher(context)
+  await writeFile(join(options.path, 'project.toml'), '[_]\nschema-version = "0.2"\n')
+  await symlink(options.pack, join(options.path, 'pack'))
+  const output = join(options.path, 'github-output')
+  await execute(process.execPath, [new URL('../../publish.js', import.meta.url).pathname], {
+    env: {
+      PATH: `${options.path}:${process.env.PATH}`,
+      GITHUB_WORKSPACE: options.path,
+      GITHUB_OUTPUT: output,
+      INPUT_IMAGE: 'local/app:check',
+      INPUT_PATH: '.',
+      INPUT_BUILDER: options.builder,
+      INPUT_PUBLISH: 'false',
+      PACK_LOG_FILE: options.environment.PACK_LOG_FILE,
+    },
+  })
+  assert.equal(await readFile(output, 'utf8'), 'image=local/app:check\n')
+  const { args } = await readInvocation()
+  assert.equal(args.includes('--publish'), false)
+  assert.equal(args.includes('--buildpack'), false)
 })

@@ -83,7 +83,8 @@ same build, production focus and launch sequence applies to the root workspace.
 ## GitHub Actions
 
 - [Select image targets](buildpacks/image-targets/action.yml)
-- [Build and publish workspace images](buildpacks/publish-image/action.yml)
+- [Build or publish CNB images](buildpacks/publish-image/README.md)
+- [Prepare pinned buildpack packages](buildpacks/prepare-buildpacks/README.md)
 - [Release verified images](buildpacks/release-images/action.yml)
 
 ## Images

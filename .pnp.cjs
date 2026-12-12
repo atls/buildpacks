@@ -19,6 +19,10 @@ const RAW_RUNTIME_STATE =
       "reference": "workspace:buildpacks/image-targets"\
     },\
     {\
+      "name": "@atls/buildpack-prepare-buildpacks",\
+      "reference": "workspace:buildpacks/prepare-buildpacks"\
+    },\
+    {\
       "name": "@atls/buildpack-publish-image",\
       "reference": "workspace:buildpacks/publish-image"\
     },\
@@ -40,6 +44,7 @@ const RAW_RUNTIME_STATE =
   "pnpZipBackend": "libzip",\
   "fallbackExclusionList": [\
     ["@atls/buildpack-image-targets", ["workspace:buildpacks/image-targets"]],\
+    ["@atls/buildpack-prepare-buildpacks", ["workspace:buildpacks/prepare-buildpacks"]],\
     ["@atls/buildpack-publish-image", ["workspace:buildpacks/publish-image"]],\
     ["@atls/buildpack-yarn-cache", ["workspace:buildpacks/yarn-cache"]],\
     ["@atls/buildpack-yarn-workspace-start", ["workspace:buildpacks/yarn-workspace-start"]],\
@@ -173,6 +178,15 @@ const RAW_RUNTIME_STATE =
         "packageLocation": "./buildpacks/image-targets/",\
         "packageDependencies": [\
           ["@atls/buildpack-image-targets", "workspace:buildpacks/image-targets"]\
+        ],\
+        "linkType": "SOFT"\
+      }]\
+    ]],\
+    ["@atls/buildpack-prepare-buildpacks", [\
+      ["workspace:buildpacks/prepare-buildpacks", {\
+        "packageLocation": "./buildpacks/prepare-buildpacks/",\
+        "packageDependencies": [\
+          ["@atls/buildpack-prepare-buildpacks", "workspace:buildpacks/prepare-buildpacks"]\
         ],\
         "linkType": "SOFT"\
       }]\

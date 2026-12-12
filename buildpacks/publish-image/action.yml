@@ -1,5 +1,5 @@
-name: Publish workspace image
-description: Build and publish a Yarn workspace image with Pack
+name: Build or publish CNB image
+description: Build a prepared CNB project or Yarn workspace with Pack
 inputs:
   image:
     description: Versioned image reference
@@ -22,17 +22,33 @@ inputs:
     default: 'false'
   workspace:
     description: Exact Yarn workspace name
-    required: true
+    required: false
+  path:
+    description: Prepared project directory containing project.toml, relative to GITHUB_WORKSPACE
+    required: false
+  runImage:
+    description: Run image reference, optionally pinned by digest
+    required: false
+  trustExtraBuildpacks:
+    description: Explicitly trust additional buildpacks to use the builder lifecycle
+    required: false
+    default: 'false'
+  publish:
+    description: Publish to a registry; false exports a local image for verification
+    required: false
+    default: 'true'
   builder:
     description: Pack builder image
     required: true
   buildpack:
-    description: Pack buildpack image
-    required: true
+    description: Pack buildpack image for the Yarn workspace route only
+    required: false
   buildEnv:
     description: Optional newline-separated build-time environment
     required: false
 outputs:
+  image:
+    description: Local image name or published candidate reference pinned by digest
   release:
     description: Candidate release record; verify its digest before passing it to release-images
 runs:
