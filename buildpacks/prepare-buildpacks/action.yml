@@ -1,0 +1,17 @@
+name: Prepare pinned buildpack packages
+description: Download checksum-verified CNB packages for a native project descriptor
+inputs:
+  directory:
+    description: Destination directory referenced by project.toml
+    required: true
+  packages:
+    description: JSON array of name, url and sha256 records for the selected platform
+    required: true
+outputs:
+  directory:
+    description: Absolute package directory
+  files:
+    description: JSON array of verified local package paths
+runs:
+  using: node24
+  main: prepare.js
