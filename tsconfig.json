@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "allowJs": true,
-    "lib": ["dom", "dom.iterable", "esnext"],
+    "lib": ["dom", "dom.iterable", "dom.asynciterable", "esnext"],
     "declaration": false,
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
@@ -27,6 +27,6 @@
     "types": ["node"],
     "jsx": "react"
   },
-  "include": ["project.types.d.ts", "release.config.js", "buildpacks/**/*", "libcnb/**/*"],
+  "include": ["project.types.d.ts", "release.config.js", "images/**/*", "buildpacks/**/*"],
   "exclude": ["**/dist/**"]
 }

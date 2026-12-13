@@ -1,0 +1,17 @@
+api = "0.10"
+
+[buildpack]
+id = "tech.atls.buildpacks.yarn-workspace"
+version = "${RELEASE_VERSION}"
+name = "ATLS Yarn workspace lifecycle"
+
+[metadata]
+include-files = ["bin/", "src/"]
+
+[[targets]]
+os = "linux"
+arch = "amd64"
+
+[[targets]]
+os = "linux"
+arch = "arm64"

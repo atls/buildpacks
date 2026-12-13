@@ -1,0 +1,153 @@
+import type { BuildOptions }      from './interfaces.ts'
+
+import { spawn }                  from 'node:child_process'
+import { randomUUID }             from 'node:crypto'
+import { access }                 from 'node:fs/promises'
+import { mkdtemp }                from 'node:fs/promises'
+import { rm }                     from 'node:fs/promises'
+import { writeFile }              from 'node:fs/promises'
+import { tmpdir }                 from 'node:os'
+import { join }                   from 'node:path'
+import { resolve as resolvePath } from 'node:path'
+
+import { checkDigest }            from './references.ts'
+import { checkRepository }        from './references.ts'
+import { registry }               from './registry.ts'
+import { releasePlan }            from './versions.ts'
+
+export const buildImage = async ({
+  image,
+  latestImage,
+  workspace,
+  builder,
+  buildpack,
+  projectPath,
+  runImage,
+  trustExtraBuildpacks = false,
+  publish = true,
+  buildEnv = '',
+  repository,
+  releaseType,
+  releaseVersion,
+  stableLatest = false,
+  client = registry,
+  environment = process.env,
+  pack = 'pack',
+  path = environment.GITHUB_WORKSPACE || process.cwd(),
+  temporaryRoot = environment.RUNNER_TEMP || tmpdir(),
+}: BuildOptions) => {
+  if (projectPath) {
+    if (workspace || buildpack)
+      throw new Error('A prepared project cannot override its buildpack group')
+    path = resolvePath(path, projectPath)
+    await access(join(path, 'project.toml'))
+  } else if (!buildpack) {
+    throw new Error('A Yarn build requires a buildpack, or supply a prepared project path')
+  }
+  if (!publish && (releaseType || releaseVersion || repository || stableLatest || latestImage)) {
+    throw new Error('A local build cannot accept publication inputs')
+  }
+  const release = releaseType ? releasePlan(releaseType, releaseVersion || '', stableLatest) : null
+  if (release) {
+    checkRepository(repository)
+    if (image || latestImage) throw new Error('Release mode cannot accept legacy image tags')
+    image = `${repository}:candidate-${randomUUID()}`
+  } else if (repository || releaseVersion || stableLatest) {
+    throw new Error('Release inputs require a release type')
+  }
+  if (!image || (publish && !release && !latestImage) || !builder) {
+    throw new Error('Pack publication requires both image tags or a release, and a builder')
+  }
+
+  let temporaryDirectory: string | undefined
+
+  try {
+    const args = ['build', image, '--builder', builder]
+    if (!projectPath && buildpack) args.push('--buildpack', buildpack)
+    args.push('--path', path, '--trust-builder')
+    if (trustExtraBuildpacks) args.push('--trust-extra-buildpacks')
+    if (runImage) args.push('--run-image', runImage)
+    if (workspace) args.push('--env', `WORKSPACE=${workspace}`)
+    if (!projectPath) args.push('--env', 'SKILLS_NPM_TOKEN')
+    if (publish) args.push('--publish')
+    if (publish && !release && latestImage) args.push('--tag', latestImage)
+
+    if (buildEnv) {
+      temporaryDirectory = await mkdtemp(join(temporaryRoot, 'atls-pack-build-'))
+      const environmentFile = join(temporaryDirectory, 'env')
+      await writeFile(environmentFile, buildEnv.endsWith('\n') ? buildEnv : `${buildEnv}\n`, {
+        mode: 0o600,
+      })
+      args.push('--env-file', environmentFile)
+    }
+
+    const packEnvironment = { ...environment }
+    delete packEnvironment.BUILD_ENV
+    delete packEnvironment.INPUT_BUILDENV
+
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(pack, args, { env: packEnvironment, stdio: 'inherit' })
+
+      child.once('error', reject)
+      child.once('close', (code, signal) => {
+        if (code === 0) {
+          resolve()
+        } else {
+          reject(new Error(`Pack exited with ${signal || `code ${code}`}`))
+        }
+      })
+    })
+    if (release) {
+      const candidate = await client.inspect(image)
+      if (!candidate) throw new Error('Published candidate is unavailable')
+      return {
+        repository: checkRepository(repository),
+        digest: checkDigest(candidate.digest),
+        type: release.type,
+        version: release.version,
+        latest: stableLatest,
+      }
+    }
+    return undefined
+  } finally {
+    if (temporaryDirectory) {
+      await rm(temporaryDirectory, { recursive: true, force: true })
+    }
+  }
+}
+
+export const runBuildAction = async (environment = process.env, options = {}) => {
+  if (
+    environment.INPUT_STABLELATEST &&
+    !['true', 'false'].includes(environment.INPUT_STABLELATEST)
+  ) {
+    throw new Error('stableLatest must be true or false')
+  }
+  if (environment.INPUT_PUBLISH && !['true', 'false'].includes(environment.INPUT_PUBLISH)) {
+    throw new Error('publish must be true or false')
+  }
+  if (
+    environment.INPUT_TRUSTEXTRABUILDPACKS &&
+    !['true', 'false'].includes(environment.INPUT_TRUSTEXTRABUILDPACKS)
+  ) {
+    throw new Error('trustExtraBuildpacks must be true or false')
+  }
+  return buildImage({
+    image: environment.INPUT_IMAGE,
+    latestImage: environment.INPUT_LATESTIMAGE,
+    workspace: environment.INPUT_WORKSPACE,
+    builder: environment.INPUT_BUILDER || '',
+    buildpack: environment.INPUT_BUILDPACK,
+    projectPath: environment.INPUT_PATH,
+    runImage: environment.INPUT_RUNIMAGE,
+    trustExtraBuildpacks: environment.INPUT_TRUSTEXTRABUILDPACKS === 'true',
+    publish: environment.INPUT_PUBLISH !== 'false',
+    buildEnv: environment.INPUT_BUILDENV,
+    repository: environment.INPUT_REPOSITORY,
+    releaseType: environment.INPUT_RELEASETYPE,
+    releaseVersion: environment.INPUT_RELEASEVERSION,
+    stableLatest: environment.INPUT_STABLELATEST === 'true',
+    environment,
+    ...options,
+  })
+}

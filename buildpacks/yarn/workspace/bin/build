@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+set -euo pipefail
+exec node "${CNB_BUILDPACK_DIR}/src/build.ts" "$1"

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ -f package.json && -f yarn.lock ]] || exit 100
+cat > "$2" <<'PLAN'
+[[requires]]
+name = "heroku/nodejs"
+[requires.metadata]
+enabled = false
+skip_pruning = true
+PLAN

@@ -1,0 +1,26 @@
+api = "0.10"
+
+[buildpack]
+id = "tech.atls.buildpacks.yarn"
+version = "${RELEASE_VERSION}"
+name = "Yarn Workspace Buildpack"
+
+[metadata]
+include-files = ["buildpack.toml"]
+
+[[order]]
+[[order.group]]
+id = "tech.atls.buildpacks.yarn-compatibility"
+version = "${RELEASE_VERSION}"
+
+[[order.group]]
+id = "heroku/nodejs"
+version = "${NODE_BUILDPACK_VERSION}"
+
+[[order.group]]
+id = "tech.atls.buildpacks.yarn-workspace"
+version = "${RELEASE_VERSION}"
+
+[[order.group]]
+id = "tech.atls.buildpacks.require-extension"
+version = "${RELEASE_VERSION}"
