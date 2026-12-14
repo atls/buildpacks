@@ -1,7 +1,6 @@
-#!/usr/bin/env bash
-set -euo pipefail
-[[ -f package.json && -f yarn.lock ]] || exit 100
-cat > "$2" <<'PLAN'
+#!/bin/sh
+[ -f package.json ] && [ -f yarn.lock ] || exit 100
+cat > "${2:?Missing build plan path}" <<'PLAN'
 [[requires]]
 name = "heroku/nodejs"
 [requires.metadata]

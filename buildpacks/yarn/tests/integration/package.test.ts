@@ -82,7 +82,7 @@ for (const mode of ['relative', 'absolute'])
             join(result.directory, 'group-amd64'),
             workspace,
           ]),
-          /yarn-workspace: packaged src\/required\.ts is missing/
+          /yarn\.workspace: packaged src\/required\.ts is missing/
         )
       }
     }

@@ -1,7 +1,7 @@
 api = "0.10"
 
 [buildpack]
-id = "tech.atls.buildpacks.yarn-compatibility"
+id = "tech.atls.buildpacks.yarn.compatibility"
 version = "${RELEASE_VERSION}"
 name = "ATLS vendored Yarn compatibility"
 

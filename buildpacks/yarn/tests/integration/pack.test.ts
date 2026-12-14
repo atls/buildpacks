@@ -194,9 +194,9 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
     return entry.id
   })
   assert.deepEqual(ids, [
-    'tech.atls.buildpacks.yarn-compatibility',
+    'tech.atls.buildpacks.yarn.compatibility',
     'heroku/nodejs',
-    'tech.atls.buildpacks.yarn-workspace',
+    'tech.atls.buildpacks.yarn.workspace',
     'tech.atls.buildpacks.require-extension',
   ])
   const launch = await docker(

@@ -1,3 +1,2 @@
-#!/usr/bin/env bash
-set -euo pipefail
-[[ -f package.json && -f yarn.lock ]] || exit 100
+#!/bin/sh
+[ -f package.json ] && [ -f yarn.lock ] || exit 100

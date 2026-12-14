@@ -1,30 +1,29 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
 
-if [[ -n "${ATLS_NODE_MAJOR:-}" ]]; then
-  manifest="$(mktemp)"
-  trap 'rm -f -- "${manifest}"' EXIT
-  jq --arg version "${ATLS_NODE_MAJOR}.x" '.engines.node = $version' package.json > "${manifest}"
-  cat "${manifest}" > package.json
+if [ -n "${ATLS_NODE_MAJOR:-}" ]; then
+  manifest="$(mktemp)" || exit 1
+  trap 'rm -f -- "${manifest}"' 0
+  jq --arg version "${ATLS_NODE_MAJOR}.x" '.engines.node = $version' package.json > "${manifest}" || exit 1
+  cat "${manifest}" > package.json || exit 1
 fi
 
-[[ -f .yarnrc.yml ]] || exit 0
-yarn_path="$(yq -r '.yarnPath // empty' .yarnrc.yml)"
-[[ -n "${yarn_path}" ]] || exit 0
+[ -f .yarnrc.yml ] || exit 0
+yarn_path="$(yq -r '.yarnPath // empty' .yarnrc.yml)" || exit 1
+[ -n "${yarn_path}" ] || exit 0
 
-runtime="$(realpath -- "${yarn_path}")"
+runtime="$(realpath -- "${yarn_path}")" || exit 1
 case "${runtime}" in
   "${PWD}"/*) ;;
   *) echo "yarnPath must resolve inside the application" >&2; exit 1 ;;
 esac
-[[ -f "${runtime}" ]] || exit 1
+[ -f "${runtime}" ] || exit 1
 extension="${runtime##*.}"
 case "${extension}" in
   js|cjs|mjs) ;;
   *) echo "yarnPath must name a JavaScript runtime" >&2; exit 1 ;;
 esac
 original="${runtime%.*}.atls-runtime.${extension}"
-[[ ! -e "${original}" ]] || { echo "Yarn compatibility path already exists" >&2; exit 1; }
-cp -- "${runtime}" "${original}"
-target="$(jq -nc --arg path "./$(basename -- "${original}")" '$path')"
+[ ! -e "${original}" ] || { echo "Yarn compatibility path already exists" >&2; exit 1; }
+cp -- "${runtime}" "${original}" || exit 1
+target="$(jq -nc --arg path "./${original##*/}" '$path')" || exit 1
 printf 'process.env.YARN_IGNORE_PATH = "1";\nimport(%s).catch(error => { console.error(error); process.exitCode = 1; });\n' "${target}" > "${runtime}"

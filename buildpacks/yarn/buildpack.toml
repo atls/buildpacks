@@ -10,7 +10,7 @@ include-files = ["buildpack.toml"]
 
 [[order]]
 [[order.group]]
-id = "tech.atls.buildpacks.yarn-compatibility"
+id = "tech.atls.buildpacks.yarn.compatibility"
 version = "${RELEASE_VERSION}"
 
 [[order.group]]
@@ -18,7 +18,7 @@ id = "heroku/nodejs"
 version = "${NODE_BUILDPACK_VERSION}"
 
 [[order.group]]
-id = "tech.atls.buildpacks.yarn-workspace"
+id = "tech.atls.buildpacks.yarn.workspace"
 version = "${RELEASE_VERSION}"
 
 [[order.group]]
