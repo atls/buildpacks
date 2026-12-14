@@ -71,9 +71,12 @@ test('publication with BP_REQUIRE preloads the run image before Pack starts the 
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
-  assert.deepEqual(calls.slice(0, 2), [
+  assert.deepEqual(calls.slice(0, -1), [
     ['builder', 'inspect', options.builder, '--depth', '0', '--output', 'json'],
     ['pull', 'registry.invalid/run:24'],
+    ['buildx', 'imagetools', 'inspect', '--raw', 'registry.invalid/run:24'],
+    ['image', 'inspect', '--format', '{{.Architecture}}', 'registry.invalid/run:24'],
+    ['pull', `registry.invalid/run@sha256:${'a'.repeat(64)}`],
   ])
   const invocation = await readInvocation()
   assert.equal(invocation.contents, 'BP_REQUIRE=htop\n')

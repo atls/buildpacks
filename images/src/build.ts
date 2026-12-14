@@ -93,6 +93,30 @@ export const buildImage = async ({
       }
       // Pack builds the extender from the daemon even when publishing to a registry.
       await execute(docker, ['pull', runImage], { env: packEnvironment })
+      const { stdout: manifest } = await execute(
+        docker,
+        ['buildx', 'imagetools', 'inspect', '--raw', runImage],
+        { env: packEnvironment }
+      )
+      const index: {
+        manifests?: Array<{ digest: string; platform?: { os: string; architecture: string } }>
+      } = JSON.parse(manifest)
+      if (index.manifests) {
+        const { stdout: architecture } = await execute(
+          docker,
+          ['image', 'inspect', '--format', '{{.Architecture}}', runImage],
+          { env: packEnvironment }
+        )
+        const platform = index.manifests.find(
+          ({ platform: target }) =>
+            target?.os === 'linux' && target.architecture === architecture.trim()
+        )
+        if (!platform) throw new Error('Run image does not declare a manifest for this platform')
+        const runRepository = runImage.split('@')[0].replace(/:[^/:]+$/, '')
+        await execute(docker, ['pull', `${runRepository}@${checkDigest(platform.digest)}`], {
+          env: packEnvironment,
+        })
+      }
     }
 
     const args = ['build', image, '--builder', builder]

@@ -10,6 +10,17 @@ if (args[0] === 'builder') {
       remote_info: { run_images: [{ name: 'registry.invalid/run:24' }] },
     })
   )
+} else if (args[0] === 'buildx') {
+  process.stdout.write(
+    JSON.stringify({
+      manifests: [
+        { digest: `sha256:${'f'.repeat(64)}`, platform: { os: 'linux', architecture: 'arm64' } },
+        { digest: `sha256:${'a'.repeat(64)}`, platform: { os: 'linux', architecture: 'amd64' } },
+      ],
+    })
+  )
+} else if (args[0] === 'image') {
+  process.stdout.write('amd64\n')
 } else if (args[0] === 'build') {
   const index = args.indexOf('--env-file')
   const environmentFile = index < 0 ? undefined : args[index + 1]
