@@ -9,10 +9,15 @@ RUN apt-get update && \
   apt-get clean && \
   rm -rf /var/lib/apt/lists/*
 
-USER heroku
-
 ARG NODE_VERSION=""
 ENV ATLS_NODE_MAJOR=${NODE_VERSION}
+
+RUN if [ -n "${NODE_VERSION}" ]; then \
+      mkdir -p /cnb/build-config/env && \
+      printf '%s' "${NODE_VERSION}" > /cnb/build-config/env/ATLS_NODE_MAJOR.override; \
+    fi
+
+USER heroku
 
 ENV CNB_USER_ID=1000 \
     CNB_GROUP_ID=1000 \

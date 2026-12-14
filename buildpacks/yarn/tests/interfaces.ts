@@ -4,7 +4,7 @@ export interface Scenario {
   cache: 'global' | 'local'
   node: number
   requestedNode?: number
-  builderNode?: number
+  rootWorkspaceDependency?: boolean
   unnamed?: boolean
   noStart?: boolean
   noBuild?: boolean

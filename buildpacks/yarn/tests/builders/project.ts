@@ -17,6 +17,18 @@ export const createProject = async (directory: string, scenario: Scenario) => {
   await mkdir(join(source, 'runtime'))
   await mkdir(join(source, 'services/app'), { recursive: true })
   await mkdir(join(source, 'services/other'))
+  if (scenario.rootWorkspaceDependency) {
+    const dependency = join(source, 'packages/raijin')
+    await mkdir(dependency, { recursive: true })
+    await writeJson(join(dependency, 'package.json'), {
+      name: '@atls/raijin',
+      type: 'module',
+      exports: './index.js',
+      bin: { 'raijin-hooks': './hooks.js' },
+    })
+    await writeFile(join(dependency, 'index.js'), 'export const runtime = "workspace-raijin"\n')
+    await writeFile(join(dependency, 'hooks.js'), 'process.exit(0)\n')
+  }
   const yarn = '.yarn/releases/yarn.js'
   await copyFile(new URL('../../../../.yarn/releases/yarn.js', import.meta.url), join(source, yarn))
   await copyFile(
@@ -29,8 +41,11 @@ export const createProject = async (directory: string, scenario: Scenario) => {
     type: 'module',
     packageManager: 'yarn@4.18.0',
     engines: { node: `${scenario.requestedNode ?? scenario.node}.x` },
-    workspaces: ['services/*'],
-    dependencies: { 'is-number': '7.0.0' },
+    workspaces: scenario.rootWorkspaceDependency ? ['services/*', 'packages/*'] : ['services/*'],
+    dependencies: {
+      'is-number': '7.0.0',
+      ...(scenario.rootWorkspaceDependency ? { '@atls/raijin': 'workspace:*' } : {}),
+    },
     devDependencies: { 'is-even': '1.0.0' },
     ...(scenario.target === 'root'
       ? {

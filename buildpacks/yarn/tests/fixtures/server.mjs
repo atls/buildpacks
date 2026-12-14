@@ -17,6 +17,10 @@ const resolves = (require, name) => {
   }
 }
 const manifest = JSON.parse(await readFile(join(process.cwd(), 'package.json'), 'utf8'))
+const rootManifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+const raijinRuntime = rootManifest.dependencies?.['@atls/raijin']
+  ? rootRequire('@atls/raijin').runtime
+  : null
 const built = await readFile(join(process.cwd(), 'built.txt'), 'utf8')
 
 createServer((request, response) => {
@@ -27,6 +31,7 @@ createServer((request, response) => {
       location: relative(root, process.cwd()) || '.',
       built,
       rootRuntime: rootRequire('is-number')(42),
+      raijinRuntime,
       selectedRuntime: resolves(selectedRequire, 'ansi-regex'),
       unusedRuntime: resolves(otherRequire, 'is-odd'),
       rootDev: resolves(rootRequire, 'is-even'),

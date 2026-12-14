@@ -4,6 +4,7 @@ import type { Scenario }    from '../interfaces.ts'
 
 import assert               from 'node:assert/strict'
 import { execFile }         from 'node:child_process'
+import { randomUUID }       from 'node:crypto'
 import { mkdtemp }          from 'node:fs/promises'
 import { mkdir }            from 'node:fs/promises'
 import { readFile }         from 'node:fs/promises'
@@ -22,16 +23,16 @@ import { createProject }    from '../builders/project.ts'
 import { packageBuildpack } from '../containers/pack.ts'
 
 const execute = promisify(execFile)
-const builder = process.env.PACK_SMOKE_BUILDER
-const builderFor = (node: number) => process.env[`PACK_SMOKE_BUILDER_${node}`] || builder
-const runImage = process.env.PACK_SMOKE_RUN_IMAGE
+const builderFor = (node: number) => process.env[`PACK_SMOKE_BUILDER_${node}`]
+const runImageFor = (node: number) => process.env[`PACK_SMOKE_RUN_IMAGE_${node}`]
+const runId = randomUUID()
 let directory: string
 let archive: string
 let architecture: string
 let environment: NodeJS.ProcessEnv
 
 before(async () => {
-  if ((!builderFor(24) && !builderFor(26)) || !runImage) return
+  if (![24, 26].some((node) => builderFor(node) && runImageFor(node))) return
   directory = await mkdtemp(join(tmpdir(), 'atls-native-yarn-'))
   await mkdir(join(directory, 'docker'))
   const { stdout: buildx } = await execute('docker', [
@@ -44,7 +45,12 @@ before(async () => {
     ...(buildx.trim() ? { cliPluginsExtraDirs: [dirname(buildx.trim())] } : {}),
   }
   await writeFile(join(directory, 'docker/config.json'), JSON.stringify(client))
-  environment = { ...process.env, DOCKER_CONFIG: join(directory, 'docker') }
+  environment = {
+    ...process.env,
+    DOCKER_CONFIG: join(directory, 'docker'),
+    PACK_HOME: join(directory, 'pack'),
+    PACK_VOLUME_KEY: runId,
+  }
   delete environment.SKILLS_NPM_TOKEN
   const result = await packageBuildpack(join(directory, 'packages'), environment)
   archive = result.archive
@@ -61,6 +67,14 @@ const scenarios: Array<Scenario> = [
   { name: 'workspace-local', target: 'app', cache: 'local', node: 24 },
   { name: 'workspace-global', target: 'app', cache: 'global', node: 26 },
   { name: 'workspace-unnamed-root', target: 'app', cache: 'global', node: 24, unnamed: true },
+  {
+    name: 'workspace-root-raijin',
+    target: 'app',
+    cache: 'global',
+    node: 24,
+    unnamed: true,
+    rootWorkspaceDependency: true,
+  },
   { name: 'workspace-cjs-runtime', target: 'app', cache: 'local', node: 24, runtime: 'cjs' },
   {
     name: 'builder-node-line',
@@ -68,7 +82,6 @@ const scenarios: Array<Scenario> = [
     cache: 'global',
     node: 24,
     requestedNode: 26,
-    builderNode: 24,
   },
   { name: 'workspace-warm-cache', target: 'app', cache: 'global', node: 26, repeat: true },
   { name: 'workspace-no-start', target: 'app', cache: 'global', node: 24, noStart: true },
@@ -81,19 +94,20 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
   const original = await readFile(join(source, 'package.json'), 'utf8')
   const originalYarn = await readFile(join(source, '.yarnrc.yml'), 'utf8')
   const originalLock = await readFile(join(source, 'yarn.lock'), 'utf8')
-  const image = `localhost/torinasakura-buildpacks-native:${scenario.name}`
-  const container = `torinasakura-buildpacks-native-${scenario.name}`
+  const imageName = `atls-pack-smoke-${runId}-${scenario.name}`
+  const image = `localhost/${imageName}:test`
+  const runImage = runImageFor(scenario.node)
   const docker = async (...args: Array<string>) =>
     execute('docker', args, { env: environment, maxBuffer: 8 * 1024 * 1024 })
-  let started = false
+  let container: string | undefined
   context.after(async () => {
-    if (started) await docker('rm', '--force', container)
+    if (container) await docker('rm', '--force', container)
     await docker('image', 'rm', '--no-prune', image).catch(() => undefined)
     const { stdout } = await docker(
       'volume',
       'ls',
       '--filter',
-      `name=pack-cache-localhost_torinasakura-buildpacks-native_${scenario.name}-`,
+      `name=^pack-cache-(localhost_)?${imageName}_test-[0-9a-f]{12}\\.(build|launch)$`,
       '--format',
       '{{.Name}}'
     )
@@ -110,7 +124,6 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
     publish: false,
     trustExtraBuildpacks: true,
     environment,
-    buildEnv: scenario.builderNode ? `ATLS_NODE_MAJOR=${scenario.builderNode}` : '',
   }
   if (scenario.noStart || scenario.failBuild) {
     const reason = scenario.noStart
@@ -186,11 +199,9 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
     'tech.atls.buildpacks.yarn-workspace',
     'tech.atls.buildpacks.require-extension',
   ])
-  await docker(
+  const launch = await docker(
     'run',
     '--detach',
-    '--name',
-    container,
     '--label',
     'purpose=atls-buildpacks-native-check',
     '--publish',
@@ -199,7 +210,7 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
     'PORT=3000',
     image
   )
-  started = true
+  container = launch.stdout.trim()
   const { stdout: port } = await docker('port', container, '3000/tcp')
   const response = await context.waitFor(
     async () => {
@@ -217,6 +228,7 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
   const built = scenario.noBuild ? 'prebuilt' : 'app-built'
   assert.equal(response.built, scenario.target === 'root' ? 'root-built' : built)
   assert.equal(response.rootRuntime, true)
+  assert.equal(response.raijinRuntime, scenario.rootWorkspaceDependency ? 'workspace-raijin' : null)
   assert.equal(response.selectedRuntime, scenario.target === 'app')
   assert.equal(response.unusedRuntime, false)
   assert.equal(response.rootDev, false)
@@ -239,6 +251,6 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
 for (const scenario of scenarios)
   test(
     scenario.name,
-    { skip: !builderFor(scenario.node) || !runImage, timeout: 300_000 },
+    { skip: !builderFor(scenario.node) || !runImageFor(scenario.node), timeout: 300_000 },
     verifyScenario.bind(undefined, scenario)
   )
