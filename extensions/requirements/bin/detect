@@ -1,31 +1,9 @@
-#!/usr/bin/env bash
-set -eo pipefail
+#!/bin/sh
+plan="${CNB_BUILD_PLAN_PATH:?Missing build plan path}"
+requested=$(printf '%s' "${BP_REQUIRE:-}" | tr '[:space:]' ',') || exit 1
 
-plan_path=$2
-echo "Plan path: $plan_path"
-
-echo "BP_REQUIRE: $BP_REQUIRE"
-
-echo "BP_REQUIRE array: ${BP_REQUIRE}"
-
-# 2. DECLARE DEPENDENCIES (OPTIONAL)
-if [[ "${BP_REQUIRE}" == *"curl"* ]]; then
-  cat >>"${plan_path}" <<EOL
-[[requires]]
-name = "curl"
-EOL
-fi
-
-if [[ "${BP_REQUIRE}" == *"htop"* ]]; then
-  cat >>"${plan_path}" <<EOL
-[[requires]]
-name = "htop"
-EOL
-fi
-
-if [[ "${BP_REQUIRE}" == *"graphql-hive"* ]]; then
-  cat >>"${plan_path}" <<EOL
-[[requires]]
-name = "graphql-hive"
-EOL
-fi
+for extension in curl htop graphql-hive; do
+  case ",${requested}," in
+    *",${extension},"*) printf '[[requires]]\nname = "%s"\n' "$extension" >> "$plan" || exit 1 ;;
+  esac
+done

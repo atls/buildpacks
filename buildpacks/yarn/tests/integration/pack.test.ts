@@ -25,6 +25,8 @@ import { packageBuildpack } from '../containers/pack.ts'
 const execute = promisify(execFile)
 const builderFor = (node: number) => process.env[`PACK_SMOKE_BUILDER_${node}`]
 const runImageFor = (node: number) => process.env[`PACK_SMOKE_RUN_IMAGE_${node}`]
+const lifecycleImage = process.env.PACK_SMOKE_LIFECYCLE_IMAGE
+const network = process.env.PACK_SMOKE_NETWORK
 const runId = randomUUID()
 let directory: string
 let archive: string
@@ -77,6 +79,27 @@ const scenarios: Array<Scenario> = [
   },
   { name: 'workspace-cjs-runtime', target: 'app', cache: 'local', node: 24, runtime: 'cjs' },
   {
+    name: 'without-extensions',
+    target: 'app',
+    cache: 'global',
+    node: 24,
+    extensionCheck: { htop: false },
+  },
+  {
+    name: 'with-extensions',
+    target: 'app',
+    cache: 'global',
+    node: 24,
+    extensionCheck: { requested: 'curl, htop,htop', htop: true },
+  },
+  {
+    name: 'extension-prefix-is-not-a-match',
+    target: 'app',
+    cache: 'global',
+    node: 24,
+    extensionCheck: { requested: 'nothtop, graphql-hive-extra', htop: false },
+  },
+  {
     name: 'builder-node-line',
     target: 'app',
     cache: 'global',
@@ -107,7 +130,7 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
       'volume',
       'ls',
       '--filter',
-      `name=^pack-cache-(localhost_)?${imageName}_test-[0-9a-f]{12}\\.(build|launch)$`,
+      `name=^pack-cache-(localhost_)?${imageName}_test-[0-9a-f]{12}\\.(build|launch|kaniko)$`,
       '--format',
       '{{.Name}}'
     )
@@ -124,6 +147,9 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
     publish: false,
     trustExtraBuildpacks: true,
     environment,
+    buildEnv: scenario.extensionCheck?.requested
+      ? `BP_REQUIRE=${scenario.extensionCheck.requested}`
+      : '',
   }
   if (scenario.noStart || scenario.failBuild) {
     const reason = scenario.noStart
@@ -162,7 +188,35 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
       String(error).includes('No such image'))
     return
   }
-  await buildImage(options)
+  if (scenario.extensionCheck?.htop) {
+    const operation = execute(
+      'pack',
+      [
+        'build',
+        image,
+        '--builder',
+        options.builder,
+        '--buildpack',
+        archive,
+        '--path',
+        source,
+        '--run-image',
+        runImage!,
+        '--lifecycle-image',
+        lifecycleImage!,
+        '--env',
+        'WORKSPACE=@fixture/app',
+        '--env',
+        `BP_REQUIRE=${scenario.extensionCheck.requested}`,
+        ...(network ? ['--network', network] : []),
+      ],
+      { env: environment, maxBuffer: 8 * 1024 * 1024 }
+    )
+    operation.child.stdin?.end()
+    await operation
+  } else {
+    await buildImage(options)
+  }
   if (scenario.repeat) await buildImage(options)
   assert.equal(await readFile(join(source, 'package.json'), 'utf8'), original)
   assert.equal(await readFile(join(source, '.yarnrc.yml'), 'utf8'), originalYarn)
@@ -174,7 +228,9 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
     '{{.Os}}/{{.Architecture}} {{.Config.User}}',
     image
   )
-  assert.equal(platform.stdout.trim(), `linux/${architecture} heroku`)
+  const [imagePlatform, user] = platform.stdout.trim().split(' ')
+  assert.equal(imagePlatform, `linux/${architecture}`)
+  if (!scenario.extensionCheck?.htop) assert.equal(user, 'heroku')
   const labels = await docker(
     'image',
     'inspect',
@@ -211,6 +267,16 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
     image
   )
   container = launch.stdout.trim()
+  if (scenario.extensionCheck) {
+    const { stdout } = await docker('exec', container, 'id', '-u')
+    assert.equal(stdout.trim(), '1000')
+    if (scenario.extensionCheck.htop) {
+      await docker('exec', container, 'curl', '--version')
+      await docker('exec', container, 'htop', '--version')
+    } else {
+      await docker('exec', container, 'sh', '-c', '! command -v htop && ! command -v hive-gateway')
+    }
+  }
   const { stdout: port } = await docker('port', container, '3000/tcp')
   const response = await context.waitFor(
     async () => {
@@ -251,6 +317,12 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
 for (const scenario of scenarios)
   test(
     scenario.name,
-    { skip: !builderFor(scenario.node) || !runImageFor(scenario.node), timeout: 300_000 },
+    {
+      skip:
+        !builderFor(scenario.node) ||
+        !runImageFor(scenario.node) ||
+        (scenario.extensionCheck?.htop && !lifecycleImage),
+      timeout: 300_000,
+    },
     verifyScenario.bind(undefined, scenario)
   )

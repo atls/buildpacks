@@ -2,10 +2,12 @@ import type { PackageOptions } from './interfaces.ts'
 import type { PackageResult }  from './interfaces.ts'
 
 import { execFile }            from 'node:child_process'
+import { cp }                  from 'node:fs/promises'
 import { mkdir }               from 'node:fs/promises'
 import { mkdtemp }             from 'node:fs/promises'
 import { appendFile }          from 'node:fs/promises'
 import { readFile }            from 'node:fs/promises'
+import { writeFile }           from 'node:fs/promises'
 import { join }                from 'node:path'
 import { resolve }             from 'node:path'
 import { fileURLToPath }       from 'node:url'
@@ -37,55 +39,59 @@ export const createPackage = async ({
   const destination = resolve(directory)
   await mkdir(destination, { recursive: true })
   const output = await mkdtemp(join(destination, 'yarn-'))
-  const run = async (command: string, args: Array<string>, env = environment) => {
-    const operation = execute(command, args, { env, cwd: root, maxBuffer: 8 * 1024 * 1024 })
+  const run = async (command: string, args: Array<string>) => {
+    const operation = execute(command, args, {
+      env: environment,
+      cwd: root,
+      maxBuffer: 8 * 1024 * 1024,
+    })
     operation.child.stdin?.end()
     return operation
   }
-  const variables: NodeJS.ProcessEnv = {
-    ...environment,
-    RELEASE_VERSION: version,
-    NODE_BUILDPACK_VERSION: upstream.node.version,
-    TEMPLATE_VARIABLES: [
-      'NODE_BUILDPACK_VERSION',
-      'NODE_BUILDPACK_URI',
-      'COMPATIBILITY_BUILDPACK_URI',
-      'WORKSPACE_BUILDPACK_URI',
-      'REQUIREMENTS_BUILDPACK_URI',
-    ]
-      .map((name) => `$${name}`)
-      .join(' '),
+  const render = (template: string, values: Record<string, string>) =>
+    template.replaceAll(/"\$\{([A-Z_]+)\}"/g, (_, key: string) => {
+      if (!Object.hasOwn(values, key)) throw new Error(`Unknown package placeholder: ${key}`)
+      return JSON.stringify(values[key])
+    })
+  const stageBuildpack = async (source: string, name: string, ...directories: Array<string>) => {
+    const stage = join(output, name)
+    const descriptor = await readFile(join(root, source, 'buildpack.toml'), 'utf8')
+    await mkdir(stage)
+    await writeFile(
+      join(stage, 'buildpack.toml'),
+      render(descriptor, {
+        RELEASE_VERSION: version,
+        NODE_BUILDPACK_VERSION: upstream.node.version,
+      })
+    )
+    await Promise.all(
+      directories.map(async (entry) =>
+        cp(join(root, source, entry), join(stage, entry), { recursive: true }))
+    )
+    return stage
   }
-  const components = [
-    { source: 'buildpacks/yarn/compatibility', stage: join(output, 'compatibility') },
-    { source: 'buildpacks/yarn/workspace', stage: join(output, 'workspace') },
-    { source: 'extensions/requirements', stage: join(output, 'requirements') },
-  ]
-  await Promise.all(
-    components.map(async ({ source, stage }) =>
-      run(
-        'bash',
-        [join(root, 'buildpacks/package.sh'), join(root, source), stage, `${stage}.toml`],
-        variables
-      ))
-  )
-  variables.COMPATIBILITY_BUILDPACK_URI = join(output, 'compatibility')
-  variables.WORKSPACE_BUILDPACK_URI = join(output, 'workspace')
-  variables.REQUIREMENTS_BUILDPACK_URI = join(output, 'requirements')
+  const [group, compatibility, workspace, requirements] = await Promise.all([
+    stageBuildpack('buildpacks/yarn', 'group'),
+    stageBuildpack('buildpacks/yarn/compatibility', 'compatibility', 'bin'),
+    stageBuildpack('buildpacks/yarn/workspace', 'workspace', 'bin', 'src'),
+    stageBuildpack('extensions/requirements', 'requirements', 'bin'),
+  ])
+  const template = await readFile(join(root, 'buildpacks/yarn/package.toml'), 'utf8')
 
   const archives = await Promise.all(
     architectures.map(async (architecture) => {
       const input = join(output, `upstream-${architecture}`)
       await downloadPackages({ directory: input, packages: [upstream.node[architecture]] })
       const config = join(output, `yarn-${architecture}.toml`)
-      const stage = join(output, `group-${architecture}`)
-      await run(
-        'bash',
-        [join(root, 'buildpacks/package.sh'), join(root, 'buildpacks/yarn'), stage, config],
-        {
-          ...variables,
+      await writeFile(
+        config,
+        render(template, {
+          BUILDPACK_DIR: group,
+          COMPATIBILITY_BUILDPACK_URI: compatibility,
+          WORKSPACE_BUILDPACK_URI: workspace,
+          REQUIREMENTS_BUILDPACK_URI: requirements,
           NODE_BUILDPACK_URI: join(input, 'node.cnb'),
-        }
+        })
       )
       const path = join(output, `yarn-${architecture}.cnb`)
       await run(pack, [
@@ -98,12 +104,6 @@ export const createPackage = async ({
         'file',
         '--target',
         `linux/${architecture}`,
-      ])
-      await run('bash', [
-        join(root, 'buildpacks/verify.sh'),
-        path,
-        stage,
-        ...components.map((component) => component.stage),
       ])
       return { architecture, path }
     })
