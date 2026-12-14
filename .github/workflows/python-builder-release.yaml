@@ -8,6 +8,7 @@ on:
       - master
     paths:
       - builders/python/**
+      - stacks/heroku/**
 
 permissions:
   contents: read
@@ -44,11 +45,19 @@ jobs:
             echo "procfile_release_tag=${procfile_release_tag}"
           } >> "${GITHUB_OUTPUT}"
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4.4.0
+      - name: Install multi-platform emulation
+        run: sudo apt-get update && sudo apt-get install --yes qemu-user-static
+
+      - name: Set up Docker with the containerd image store
+        uses: docker/setup-docker-action@v5.7.0
+        with:
+          version: v28.5.1
+          daemon-config: '{"features":{"containerd-snapshotter":true}}'
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
+        with:
+          driver: docker
 
       - name: Log in to GHCR
         uses: docker/login-action@v4.6.0
@@ -60,7 +69,8 @@ jobs:
       - name: Publish CNB run image
         uses: docker/bake-action@v7.4.0
         with:
-          files: builders/python/docker-bake.hcl
+          source: .
+          files: ${{ hashFiles('stacks/heroku/docker-bake.hcl') != '' && 'stacks/heroku/docker-bake.hcl' || 'builders/python/docker-bake.hcl' }}
           targets: builder-python-run
           push: true
           vars: |
@@ -96,9 +106,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
-
       - name: Log in to GHCR
         uses: docker/login-action@v4.6.0
         with:
@@ -109,7 +116,8 @@ jobs:
       - name: Build CNB build image
         uses: docker/bake-action@v7.4.0
         with:
-          files: builders/python/docker-bake.hcl
+          source: .
+          files: ${{ hashFiles('stacks/heroku/docker-bake.hcl') != '' && 'stacks/heroku/docker-bake.hcl' || 'builders/python/docker-bake.hcl' }}
           targets: builder-python-build
           load: true
           vars: |
