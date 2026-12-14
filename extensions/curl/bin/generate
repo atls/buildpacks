@@ -1,0 +1,3 @@
+#!/bin/sh
+# Lifecycle 0.21 does not stage static Dockerfiles on Platform API 0.13+.
+exec cp "$CNB_EXTENSION_DIR/generate/run.Dockerfile" "$CNB_OUTPUT_DIR/run.Dockerfile"
