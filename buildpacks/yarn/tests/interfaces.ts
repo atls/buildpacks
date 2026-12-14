@@ -2,6 +2,7 @@ export interface Scenario {
   name: string
   target: 'app' | 'root'
   cache: 'global' | 'local'
+  globalFolder?: string
   node: number
   requestedNode?: number
   rootWorkspaceDependency?: boolean
