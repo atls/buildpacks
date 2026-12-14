@@ -8,7 +8,7 @@ export const createPublisher = async (context) => {
   const pack = join(directory, 'pack.mjs')
   const log = join(directory, 'pack.json')
   const buildEnv = 'SYNTHETIC_API_KEY=fixture-not-a-secret'
-  const script = await readFile(new URL('../mocks/pack.mjs', import.meta.url), 'utf8')
+  const script = await readFile(new URL('../mocks/pack.js', import.meta.url), 'utf8')
   await writeFile(pack, `#!/usr/bin/env node\n${script}`)
   await chmod(pack, 0o700)
   return {

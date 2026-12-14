@@ -32,8 +32,8 @@ export const createProject = async (directory: string, scenario: Scenario) => {
   const yarn = '.yarn/releases/yarn.js'
   await copyFile(new URL('../../../../.yarn/releases/yarn.js', import.meta.url), join(source, yarn))
   await copyFile(
-    new URL('../fixtures/server.mjs', import.meta.url),
-    join(source, 'runtime/server.mjs')
+    new URL('../fixtures/server.js', import.meta.url),
+    join(source, 'runtime/server.js')
   )
   await writeJson(join(source, 'package.json'), {
     ...(scenario.unnamed ? {} : { name: '@fixture/root' }),
@@ -52,7 +52,7 @@ export const createProject = async (directory: string, scenario: Scenario) => {
           scripts: {
             build:
               "node -e \"require('is-even')(2); require('node:fs').writeFileSync('built.txt', 'root-built', {flag:'wx'})\"",
-            start: 'node runtime/server.mjs',
+            start: 'node runtime/server.js',
           },
         }
       : {}),
@@ -71,7 +71,7 @@ export const createProject = async (directory: string, scenario: Scenario) => {
               ? 'node -e "throw new Error(\'fixture build failed\')"'
               : "node -e \"require('is-even')(2); require('node:fs').writeFileSync('built.txt', 'app-built', {flag:'wx'})\"",
           }),
-      ...(scenario.noStart ? {} : { start: 'node ../../runtime/server.mjs' }),
+      ...(scenario.noStart ? {} : { start: 'node ../../runtime/server.js' }),
     },
   })
   if (scenario.noBuild) await writeFile(join(source, 'services/app/built.txt'), 'prebuilt')
