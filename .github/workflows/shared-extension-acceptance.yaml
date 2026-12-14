@@ -3,8 +3,6 @@ name: Shared extension acceptance
 on:
   pull_request:
     branches: [master]
-  push:
-    branches: [test/shared-extension-runtime]
 
 permissions:
   contents: read
