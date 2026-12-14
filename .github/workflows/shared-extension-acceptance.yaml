@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/checkout@v7.0.1
         with:
-          ref: c0f796d9435c3ddc6195fb95828a18b42c3f02e2
+          ref: e346cea33c196566008d6cde41a74497a230998c
           path: candidate
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
@@ -92,7 +92,7 @@ jobs:
   verify:
     if: github.event_name == 'pull_request'
     needs: prepare
-    uses: atls/shared/.github/workflows/pack-image.yaml@f866133946fc40ed00635bce518b1d1fe1cb2595
+    uses: atls/shared/.github/workflows/pack-image.yaml@544b5aa4e4fa0ab96d47548df182e33a016871f2
     with:
       targets: '[{"workspace":"@fixture/extension-acceptance","imageName":"htop","pathsInclude":["**"],"pathsExclude":[]}]'
       publish: false
@@ -111,7 +111,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: atls/shared/.github/workflows/pack-image.yaml@f866133946fc40ed00635bce518b1d1fe1cb2595
+    uses: atls/shared/.github/workflows/pack-image.yaml@544b5aa4e4fa0ab96d47548df182e33a016871f2
     with:
       include: '@fixture/extension-acceptance'
       registryURL: ghcr.io
