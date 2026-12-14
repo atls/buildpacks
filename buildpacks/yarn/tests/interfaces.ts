@@ -11,5 +11,5 @@ export interface Scenario {
   failBuild?: boolean
   repeat?: boolean
   runtime?: 'cjs'
-  extensionCheck?: { requested?: string; htop: boolean }
+  extensionCheck?: { requested?: string; installed: boolean }
 }

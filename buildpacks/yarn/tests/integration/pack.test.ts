@@ -83,21 +83,21 @@ const scenarios: Array<Scenario> = [
     target: 'app',
     cache: 'global',
     node: 24,
-    extensionCheck: { htop: false },
+    extensionCheck: { installed: false },
   },
   {
     name: 'with-extensions',
     target: 'app',
     cache: 'global',
     node: 24,
-    extensionCheck: { requested: 'curl, htop,htop', htop: true },
+    extensionCheck: { requested: 'curl, htop,htop graphql-hive', installed: true },
   },
   {
     name: 'extension-prefix-is-not-a-match',
     target: 'app',
     cache: 'global',
     node: 24,
-    extensionCheck: { requested: 'nothtop, graphql-hive-extra', htop: false },
+    extensionCheck: { requested: 'nothtop, graphql-hive-extra', installed: false },
   },
   {
     name: 'builder-node-line',
@@ -188,7 +188,7 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
       String(error).includes('No such image'))
     return
   }
-  if (scenario.extensionCheck?.htop) {
+  if (scenario.extensionCheck?.installed) {
     const operation = execute(
       'pack',
       [
@@ -230,7 +230,7 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
   )
   const [imagePlatform, user] = platform.stdout.trim().split(' ')
   assert.equal(imagePlatform, `linux/${architecture}`)
-  if (!scenario.extensionCheck?.htop) assert.equal(user, 'heroku')
+  if (!scenario.extensionCheck?.installed) assert.equal(user, 'heroku')
   const labels = await docker(
     'image',
     'inspect',
@@ -270,9 +270,10 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
   if (scenario.extensionCheck) {
     const { stdout } = await docker('exec', container, 'id', '-u')
     assert.equal(stdout.trim(), '1000')
-    if (scenario.extensionCheck.htop) {
+    if (scenario.extensionCheck.installed) {
       await docker('exec', container, 'curl', '--version')
       await docker('exec', container, 'htop', '--version')
+      await docker('exec', container, 'hive-gateway', '--version')
     } else {
       await docker('exec', container, 'sh', '-c', '! command -v htop && ! command -v hive-gateway')
     }
@@ -321,7 +322,7 @@ for (const scenario of scenarios)
       skip:
         !builderFor(scenario.node) ||
         !runImageFor(scenario.node) ||
-        (scenario.extensionCheck?.htop && !lifecycleImage),
+        (scenario.extensionCheck?.installed && !lifecycleImage),
       timeout: 300_000,
     },
     verifyScenario.bind(undefined, scenario)
