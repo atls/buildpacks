@@ -56,20 +56,16 @@ export const createPackage = async ({
       .map((name) => `$${name}`)
       .join(' '),
   }
+  const components = [
+    { source: 'buildpacks/yarn/compatibility', stage: join(output, 'compatibility') },
+    { source: 'buildpacks/yarn/workspace', stage: join(output, 'workspace') },
+    { source: 'extensions/requirements', stage: join(output, 'requirements') },
+  ]
   await Promise.all(
-    [
-      ['compatibility', 'buildpacks/yarn/compatibility'],
-      ['workspace', 'buildpacks/yarn/workspace'],
-      ['requirements', 'extensions/requirements'],
-    ].map(async ([name, source]) =>
+    components.map(async ({ source, stage }) =>
       run(
         'bash',
-        [
-          join(root, 'buildpacks/package.sh'),
-          join(root, source),
-          join(output, name),
-          join(output, `${name}.toml`),
-        ],
+        [join(root, 'buildpacks/package.sh'), join(root, source), stage, `${stage}.toml`],
         variables
       ))
   )
@@ -103,7 +99,12 @@ export const createPackage = async ({
         '--target',
         `linux/${architecture}`,
       ])
-      await run('bash', [join(root, 'buildpacks/verify.sh'), path, stage])
+      await run('bash', [
+        join(root, 'buildpacks/verify.sh'),
+        path,
+        stage,
+        ...components.map((component) => component.stage),
+      ])
       return { architecture, path }
     })
   )

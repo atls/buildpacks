@@ -72,5 +72,18 @@ for (const mode of ['relative', 'absolute'])
       )
       await execute('regctl', ['manifest', 'get', result.layout], { env: environment })
       await assert.rejects(access(misplaced), { code: 'ENOENT' })
+      if (mode === 'relative') {
+        const workspace = join(result.directory, 'workspace')
+        await writeFile(join(workspace, 'src', 'required.ts'), 'export {}\n')
+        await assert.rejects(
+          execute('bash', [
+            join(repository, 'buildpacks/verify.sh'),
+            join(result.directory, 'yarn-amd64.cnb'),
+            join(result.directory, 'group-amd64'),
+            workspace,
+          ]),
+          /yarn-workspace: packaged src\/required\.ts is missing/
+        )
+      }
     }
   )

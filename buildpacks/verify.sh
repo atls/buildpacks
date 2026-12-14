@@ -2,21 +2,16 @@
 
 set -euo pipefail
 
-if [[ "$#" -ne 2 ]]; then
-  echo "usage: $0 <buildpack-archive> <buildpack-dir>" >&2
+if [[ "$#" -lt 2 ]]; then
+  echo "usage: $0 <buildpack-archive> <buildpack-dir> [<buildpack-dir> ...]" >&2
   exit 64
 fi
 
 archive="$1"
-source_dir="$2"
+shift
 
 if [[ ! -f "${archive}" ]]; then
   echo "archive does not exist: ${archive}" >&2
-  exit 1
-fi
-
-if [[ ! -f "${source_dir}/buildpack.toml" ]]; then
-  echo "buildpack.toml is required in ${source_dir}" >&2
   exit 1
 fi
 
@@ -35,52 +30,42 @@ for blob in "${oci_dir}"/blobs/sha256/*; do
   fi
 done
 
-buildpack_id="$(awk -F' *= *' '$1 == "id" { gsub(/"/, "", $2); print $2; exit }' "${source_dir}/buildpack.toml")"
-buildpack_version="$(awk -F' *= *' '$1 == "version" { gsub(/"/, "", $2); print $2; exit }' "${source_dir}/buildpack.toml")"
-
-if [[ -z "${buildpack_id}" || -z "${buildpack_version}" ]]; then
-  echo "failed to resolve buildpack id/version from ${source_dir}/buildpack.toml" >&2
-  exit 1
-fi
-
-buildpack_root="${root_dir}/cnb/buildpacks/${buildpack_id}/${buildpack_version}"
-
-if [[ ! -d "${buildpack_root}" ]]; then
-  echo "packaged buildpack root is missing: /cnb/buildpacks/${buildpack_id}/${buildpack_version}" >&2
-  exit 1
-fi
-
-if [[ ! -f "${buildpack_root}/buildpack.toml" ]]; then
-  echo "packaged buildpack.toml is missing" >&2
-  exit 1
-fi
-
-if [[ -d "${source_dir}/bin" ]]; then
-  while IFS= read -r -d '' bin_file; do
-    relative_path="${bin_file#"${source_dir}/"}"
-
-    if [[ ! -f "${buildpack_root}/${relative_path}" ]]; then
-      echo "packaged ${relative_path} is missing" >&2
-      exit 1
-    fi
-  done < <(find "${source_dir}/bin" -type f -print0)
-fi
-
-if [[ -d "${source_dir}/src" ]]; then
-  while IFS= read -r -d '' source_file; do
-    relative_path="${source_file#"${source_dir}/"}"
-    if [[ ! -f "${buildpack_root}/${relative_path}" ]]; then
-      echo "packaged ${relative_path} is missing" >&2
-      exit 1
-    fi
-  done < <(find "${source_dir}/src" -type f -print0)
-fi
-
-for unexpected_path in package.json package.toml tests; do
-  if [[ -e "${buildpack_root}/${unexpected_path}" ]]; then
-    echo "unexpected packaged source artifact: ${unexpected_path}" >&2
+for source_dir in "$@"; do
+  descriptor="${source_dir}/buildpack.toml"
+  buildpack_id="$(awk -F' *= *' '$1 == "id" { gsub(/"/, "", $2); print $2; exit }' "${descriptor}")"
+  buildpack_version="$(awk -F' *= *' '$1 == "version" { gsub(/"/, "", $2); print $2; exit }' "${descriptor}")"
+  if [[ -z "${buildpack_id}" || -z "${buildpack_version}" ]]; then
+    echo "failed to resolve buildpack id/version from ${descriptor}" >&2
     exit 1
   fi
-done
 
-echo "verified /cnb/buildpacks/${buildpack_id}/${buildpack_version}"
+  buildpack_root="${root_dir}/cnb/buildpacks/${buildpack_id}/${buildpack_version}"
+  if ! cmp -s "${descriptor}" "${buildpack_root}/buildpack.toml"; then
+    echo "${buildpack_id}: packaged buildpack.toml is missing or differs from staged content" >&2
+    exit 1
+  fi
+
+  for directory in bin src; do
+    [[ -d "${source_dir}/${directory}" ]] || continue
+    while IFS= read -r -d '' source_file; do
+      relative_path="${source_file#"${source_dir}/"}"
+      packaged_file="${buildpack_root}/${relative_path}"
+      if ! cmp -s "${source_file}" "${packaged_file}"; then
+        echo "${buildpack_id}: packaged ${relative_path} is missing or differs from staged content" >&2
+        exit 1
+      fi
+      if [[ -x "${source_file}" && ! -x "${packaged_file}" ]]; then
+        echo "${buildpack_id}: packaged ${relative_path} is not executable" >&2
+        exit 1
+      fi
+    done < <(find "${source_dir}/${directory}" -type f -print0)
+  done
+
+  for unexpected_path in package.json package.toml tests; do
+    if [[ -e "${buildpack_root}/${unexpected_path}" ]]; then
+      echo "${buildpack_id}: unexpected packaged source artifact: ${unexpected_path}" >&2
+      exit 1
+    fi
+  done
+  echo "verified /cnb/buildpacks/${buildpack_id}/${buildpack_version}"
+done
