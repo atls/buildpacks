@@ -7,6 +7,7 @@ import { mkdtemp }             from 'node:fs/promises'
 import { appendFile }          from 'node:fs/promises'
 import { readFile }            from 'node:fs/promises'
 import { join }                from 'node:path'
+import { resolve }             from 'node:path'
 import { fileURLToPath }       from 'node:url'
 import { pathToFileURL }       from 'node:url'
 import { promisify }           from 'node:util'
@@ -33,8 +34,9 @@ export const createPackage = async ({
     new Set(architectures).size !== architectures.length
   )
     throw new Error('Provide a directory, release version and distinct supported architectures')
-  await mkdir(directory, { recursive: true })
-  const output = await mkdtemp(join(directory, 'yarn-'))
+  const destination = resolve(directory)
+  await mkdir(destination, { recursive: true })
+  const output = await mkdtemp(join(destination, 'yarn-'))
   const run = async (command: string, args: Array<string>, env = environment) => {
     const operation = execute(command, args, { env, cwd: root, maxBuffer: 8 * 1024 * 1024 })
     operation.child.stdin?.end()
