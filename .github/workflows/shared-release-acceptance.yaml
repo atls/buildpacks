@@ -1,9 +1,7 @@
 name: Shared migration release acceptance
 
 on:
-  push:
-    branches: [test/shared-extension-runtime]
-    paths: [.github/workflows/shared-release-acceptance.yaml]
+  workflow_dispatch:
 
 permissions:
   contents: read
