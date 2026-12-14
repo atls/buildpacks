@@ -8,14 +8,11 @@ on:
     paths:
       - '.yarn/**'
       - '.yarnrc.yml'
-      - 'builders/base/**'
+      - 'builders/node/**'
       - 'buildpacks/**'
-      - 'docker-bake.hcl'
       - 'extensions/**'
-      - 'libcnb/**'
       - 'package.json'
       - 'release.config.js'
-      - 'scripts/**'
       - 'stacks/**'
       - 'tsconfig.json'
       - 'yarn.lock'
@@ -38,10 +35,9 @@ jobs:
       contents: write
     outputs:
       base_image: ${{ steps.release-config.outputs.base_image }}
-      default_node_major: ${{ steps.release-config.outputs.default_node_major }}
+      heroku_base_images_sha: ${{ steps.heroku-source.outputs.sha }}
       image_prefix: ${{ steps.release-config.outputs.image_prefix }}
       node_lines: ${{ steps.release-matrix.outputs.node_lines }}
-      node_majors: ${{ steps.release-config.outputs.node_majors }}
       platforms_csv: ${{ steps.release-config.outputs.platforms_csv }}
       platforms_json: ${{ steps.release-config.outputs.platforms_json }}
       release_enabled: ${{ steps.release-version.outputs.version != '' }}
@@ -53,7 +49,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Detect upstream builder layout
+        id: layout
+        run: echo "ready=$(test -f builders/node/builder.toml && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - name: Resolve release configuration
+        if: steps.layout.outputs.ready == 'true'
         id: release-config
         run: |
           release_config="stacks/node/ghcr-release.json"
@@ -78,27 +79,27 @@ jobs:
           base_image="$(jq -r '.baseImage' "${release_config}")"
           platforms_csv="$(jq -r '.platforms | join(",")' "${release_config}")"
           platforms_json="$(jq -c '.platforms' "${release_config}")"
-          node_majors="$(jq -r '.supportedNodeMajors | map(tostring) | join(",")' "${release_config}")"
 
           {
             echo "base_image=${base_image}"
-            echo "default_node_major=${default_node_major}"
             echo "image_prefix=${image_prefix}"
-            echo "node_majors=${node_majors}"
             echo "platforms_csv=${platforms_csv}"
             echo "platforms_json=${platforms_json}"
             echo "stack_id=${stack_id}"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Setup Node.js
+        if: steps.layout.outputs.ready == 'true'
         uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ env.TOOLING_NODE_MAJOR }}
 
       - name: Install dependencies
+        if: steps.layout.outputs.ready == 'true'
         run: yarn install --immutable
 
       - name: Select release version
+        if: steps.layout.outputs.ready == 'true'
         id: release-version
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -110,8 +111,16 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.release-version.outputs.version }}
         run: |
+          test "${RELEASE_VERSION%%.*}" -ge 2
           node_lines="$(jq -c --arg version "$RELEASE_VERSION" '.supportedNodeMajors | map(. as $major | {"node_major": ($major | tostring), "release_tag": (($major | tostring) + "-" + $version)})' stacks/node/ghcr-release.json)"
           echo "node_lines=${node_lines}" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve Heroku base images revision
+        if: steps.release-version.outputs.version != ''
+        id: heroku-source
+        run: |
+          sha="$(curl --fail --silent --show-error --location --retry 5 https://api.github.com/repos/heroku/base-images/commits/main | jq -er .sha)"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
 
       - name: Verify base image manifest before publishing
         if: steps.release-version.outputs.version != ''
@@ -135,11 +144,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7.0.1
 
-      - name: Setup QEMU
-        uses: docker/setup-qemu-action@v4.4.0
+      - name: Install multi-platform emulation
+        run: sudo apt-get update && sudo apt-get install --yes qemu-user-static
 
-      - name: Setup Docker Buildx
+      - name: Set up Docker with the containerd image store
+        uses: docker/setup-docker-action@v5.7.0
+        with:
+          version: v28.5.1
+          daemon-config: '{"features":{"containerd-snapshotter":true}}'
+
+      - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
+        with:
+          driver: docker
 
       - name: Login to GHCR
         uses: docker/login-action@v4.6.0
@@ -152,13 +169,15 @@ jobs:
         uses: docker/bake-action@v7.4.0
         env:
           BASE_IMAGE: ${{ needs.validate-release.outputs.base_image }}
+          HEROKU_BASE_IMAGES_CONTEXT: https://github.com/heroku/base-images.git#${{ needs.validate-release.outputs.heroku_base_images_sha }}
           IMAGE_PREFIX: ${{ needs.validate-release.outputs.image_prefix }}
           NODE_VERSION: ${{ matrix.node_line.node_major }}
           PLATFORMS: ${{ needs.validate-release.outputs.platforms_csv }}
           RELEASE_TAG: ${{ matrix.node_line.release_tag }}
           STACK_ID: ${{ needs.validate-release.outputs.stack_id }}
         with:
-          files: docker-bake.hcl
+          source: .
+          files: stacks/node/docker-bake.hcl
           targets: stack
           push: true
 
@@ -190,9 +209,6 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
 
       - name: Setup pack
         uses: buildpacks/github-actions/setup-pack@v6.1.1
@@ -243,62 +259,44 @@ jobs:
             all($expected_platforms[]; . as $platform | $platforms | index($platform))
           ' <<< "${manifest}" > /dev/null
 
-  publish-buildpack-components:
-    env:
-      RELEASE_VERSION: ${{ needs.validate-release.outputs.release_version }}
-    name: Publish buildpack ${{ matrix.name }}
+  publish-buildpack-group:
+    name: Publish Yarn buildpack
     needs: validate-release
     if: needs.validate-release.outputs.release_enabled == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: require-extension
-            directory: buildpacks/require-extension
-            image_repository: ghcr.io/atls/buildpack-require-extension
-          - name: yarn-cache
-            directory: buildpacks/yarn-cache
-            image_repository: ghcr.io/atls/buildpack-yarn-cache
-          - name: yarn-workspace-start
-            directory: buildpacks/yarn-workspace-start
-            image_repository: ghcr.io/atls/buildpack-yarn-workspace-start
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    env:
+      RELEASE_VERSION: ${{ needs.validate-release.outputs.release_version }}
+      IMAGE: ${{ needs.validate-release.outputs.image_prefix }}/buildpack-yarn-workspace:${{ needs.validate-release.outputs.release_version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ env.TOOLING_NODE_MAJOR }}
 
-      - name: Yarn cache directory
-        id: yarn-cache-dir-path
-        run: echo "dir=$(yarn config get cacheFolder)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Yarn dependencies
-        uses: actions/cache@v6.1.0
-        with:
-          path: ${{ steps.yarn-cache-dir-path.outputs.dir }}
-          key: ${{ runner.os }}-yarn-${{ hashFiles('**/yarn.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-yarn-
-
       - name: Install dependencies
         run: yarn install --immutable
 
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
-
       - name: Setup pack
         uses: buildpacks/github-actions/setup-pack@v6.1.1
         with:
           pack-version: ${{ env.PACK_VERSION }}
+
+      - name: Setup regctl
+        uses: regclient/actions/regctl-installer@1516fd3e2a1a415d6617e139f0b07a490db3bd9c
+        with:
+          release: v0.12.0
+
+      - name: Package and verify both Yarn architectures
+        id: package
+        run: node buildpacks/yarn/package.ts "${RUNNER_TEMP}/yarn-packages"
 
       - name: Login to GHCR
         uses: docker/login-action@v4.6.0
@@ -307,164 +305,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Resolve buildpack image
-        id: buildpack-image
-        working-directory: ${{ matrix.directory }}
+      - name: Publish the verified OCI index
+        id: publish
         env:
-          IMAGE_REPOSITORY: ${{ matrix.image_repository }}
-        run: echo "image=${IMAGE_REPOSITORY}:${RELEASE_VERSION}" >> "${GITHUB_OUTPUT}"
-
-      - name: Prepare buildpack package
-        id: buildpack-package
-        env:
-          BUILDPACK_DIRECTORY: ${{ matrix.directory }}
-          BUILDPACK_NAME: ${{ matrix.name }}
-        run: |
-          package_config="${RUNNER_TEMP}/${BUILDPACK_NAME}-package.toml"
-          stage_dir="${RUNNER_TEMP}/${BUILDPACK_NAME}-buildpack"
-
-          ./scripts/prepare-buildpack-package.sh "${BUILDPACK_DIRECTORY}" "${stage_dir}" "${package_config}"
-
-          echo "config=${package_config}" >> "${GITHUB_OUTPUT}"
-          echo "directory=${stage_dir}" >> "${GITHUB_OUTPUT}"
-
-      - name: Verify buildpack package content
-        env:
-          BUILDPACK_ARCHIVE: ${{ runner.temp }}/${{ matrix.name }}
-          BUILDPACK_DIRECTORY: ${{ steps.buildpack-package.outputs.directory }}
-          PACKAGE_CONFIG: ${{ steps.buildpack-package.outputs.config }}
-          PLATFORMS: ${{ needs.validate-release.outputs.platforms_csv }}
-        run: |
-          targets=()
-          IFS=',' read -r -a platforms <<< "${PLATFORMS}"
-          for platform in "${platforms[@]}"; do
-            targets+=(--target "${platform}")
-          done
-
-          pack buildpack package "${BUILDPACK_ARCHIVE}" --config "${PACKAGE_CONFIG}" "${targets[@]}" --format file --pull-policy if-not-present
-
-          for platform in "${platforms[@]}"; do
-            platform_id="${platform//\//-}"
-            ./scripts/verify-buildpack-package.sh "${BUILDPACK_ARCHIVE}-${platform_id}.cnb" "${BUILDPACK_DIRECTORY}"
-          done
-
-      - name: Publish ${{ steps.buildpack-image.outputs.image }}
-        env:
-          PLATFORMS: ${{ needs.validate-release.outputs.platforms_csv }}
-        run: |
-          targets=()
-          IFS=',' read -r -a platforms <<< "${PLATFORMS}"
-          for platform in "${platforms[@]}"; do
-            targets+=(--target "${platform}")
-          done
-
-          pack buildpack package ${{ steps.buildpack-image.outputs.image }} --config ${{ steps.buildpack-package.outputs.config }} "${targets[@]}" --publish --pull-policy if-not-present
-
-      - name: Verify linux/amd64 and linux/arm64
-        env:
+          LAYOUT: ${{ steps.package.outputs.layout }}
           EXPECTED_PLATFORMS: ${{ needs.validate-release.outputs.platforms_json }}
-          IMAGE: ${{ steps.buildpack-image.outputs.image }}
         run: |
-          manifest="$(docker buildx imagetools inspect "${IMAGE}" --raw)"
-          jq -e --argjson expected_platforms "${EXPECTED_PLATFORMS}" '
-            [.manifests[].platform | "\(.os)/\(.architecture)"] as $platforms |
-            all($expected_platforms[]; . as $platform | $platforms | index($platform))
+          regctl image copy "${LAYOUT}" "${IMAGE}"
+          test "$(regctl manifest digest "${IMAGE}")" = "$(regctl manifest digest "${LAYOUT}")"
+          manifest="$(regctl manifest get "${IMAGE}" --format raw-body)"
+          jq -e --argjson expected "${EXPECTED_PLATFORMS}" '
+            ([.manifests[].platform | "\(.os)/\(.architecture)"] | sort) == ($expected | sort)
           ' <<< "${manifest}" > /dev/null
-
-  publish-buildpack-group:
-    env:
-      RELEASE_VERSION: ${{ needs.validate-release.outputs.release_version }}
-    name: Publish buildpack group
-    needs:
-      - publish-buildpack-components
-      - validate-release
-    if: needs.validate-release.outputs.release_enabled == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      image: ${{ steps.buildpack-image.outputs.image }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
-
-      - name: Setup pack
-        uses: buildpacks/github-actions/setup-pack@v6.1.1
-        with:
-          pack-version: ${{ env.PACK_VERSION }}
-
-      - name: Login to GHCR
-        uses: docker/login-action@v4.6.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Resolve buildpack group image
-        id: buildpack-image
-        working-directory: buildpacks/yarn-workspace
-        env:
-          IMAGE_PREFIX: ${{ needs.validate-release.outputs.image_prefix }}
-        run: echo "image=${IMAGE_PREFIX}/buildpack-yarn-workspace:${RELEASE_VERSION}" >> "${GITHUB_OUTPUT}"
-
-      - name: Prepare buildpack package
-        id: buildpack-package
-        run: |
-          package_config="${RUNNER_TEMP}/yarn-workspace-package.toml"
-          stage_dir="${RUNNER_TEMP}/yarn-workspace-buildpack"
-
-          ./scripts/prepare-buildpack-package.sh buildpacks/yarn-workspace "${stage_dir}" "${package_config}"
-
-          echo "config=${package_config}" >> "${GITHUB_OUTPUT}"
-          echo "directory=${stage_dir}" >> "${GITHUB_OUTPUT}"
-
-      - name: Verify buildpack package content
-        env:
-          BUILDPACK_ARCHIVE: ${{ runner.temp }}/yarn-workspace
-          PACKAGE_CONFIG: ${{ steps.buildpack-package.outputs.config }}
-          PLATFORMS: ${{ needs.validate-release.outputs.platforms_csv }}
-        run: |
-          targets=()
-          IFS=',' read -r -a platforms <<< "${PLATFORMS}"
-          for platform in "${platforms[@]}"; do
-            targets+=(--target "${platform}")
-          done
-
-          pack buildpack package "${BUILDPACK_ARCHIVE}" --config "${PACKAGE_CONFIG}" "${targets[@]}" --format file --pull-policy if-not-present
-
-          for platform in "${platforms[@]}"; do
-            platform_id="${platform//\//-}"
-            ./scripts/verify-buildpack-package.sh "${BUILDPACK_ARCHIVE}-${platform_id}.cnb" "${{ steps.buildpack-package.outputs.directory }}"
-          done
-
-      - name: Publish ${{ steps.buildpack-image.outputs.image }}
-        env:
-          PLATFORMS: ${{ needs.validate-release.outputs.platforms_csv }}
-        run: |
-          targets=()
-          IFS=',' read -r -a platforms <<< "${PLATFORMS}"
-          for platform in "${platforms[@]}"; do
-            targets+=(--target "${platform}")
-          done
-
-          pack buildpack package ${{ steps.buildpack-image.outputs.image }} --config ${{ steps.buildpack-package.outputs.config }} "${targets[@]}" --publish --pull-policy if-not-present
-
-      - name: Verify linux/amd64 and linux/arm64
-        env:
-          EXPECTED_PLATFORMS: ${{ needs.validate-release.outputs.platforms_json }}
-          IMAGE: ${{ steps.buildpack-image.outputs.image }}
-        run: |
-          manifest="$(docker buildx imagetools inspect "${IMAGE}" --raw)"
-          jq -e --argjson expected_platforms "${EXPECTED_PLATFORMS}" '
-            [.manifests[].platform | "\(.os)/\(.architecture)"] as $platforms |
-            all($expected_platforms[]; . as $platform | $platforms | index($platform))
-          ' <<< "${manifest}" > /dev/null
+          echo "image=${IMAGE}" >> "${GITHUB_OUTPUT}"
 
   verify-stack-manifests:
     name: Verify stack manifests Node ${{ matrix.node_line.node_major }}
@@ -495,7 +348,6 @@ jobs:
           RELEASE_TAG: ${{ matrix.node_line.release_tag }}
         run: |
           images=(
-            "${IMAGE_PREFIX}/stack-node:base-${RELEASE_TAG}"
             "${IMAGE_PREFIX}/stack-node:build-${RELEASE_TAG}"
             "${IMAGE_PREFIX}/stack-node:run-${RELEASE_TAG}"
           )
@@ -550,10 +402,12 @@ jobs:
         env:
           BUILDER_CONFIG: ${{ runner.temp }}/builder.release.toml
           IMAGE_PREFIX: ${{ needs.validate-release.outputs.image_prefix }}
+          BUILD_IMAGE: ${{ needs.validate-release.outputs.image_prefix }}/stack-node:build-${{ matrix.node_line.release_tag }}
+          RUN_IMAGE: ${{ needs.validate-release.outputs.image_prefix }}/stack-node:run-${{ matrix.node_line.release_tag }}
           PLATFORMS: ${{ needs.validate-release.outputs.platforms_csv }}
           RELEASE_TAG: ${{ matrix.node_line.release_tag }}
         run: |
-          envsubst "\${IMAGE_PREFIX} \${RELEASE_TAG} \${RELEASE_VERSION}" < builders/base/builder.release.toml > "${BUILDER_CONFIG}"
+          envsubst "\${BUILD_IMAGE} \${RUN_IMAGE} \${IMAGE_PREFIX} \${RELEASE_VERSION}" < builders/node/builder.toml > "${BUILDER_CONFIG}"
 
           targets=()
           IFS=',' read -r -a platforms <<< "${PLATFORMS}"
@@ -616,7 +470,6 @@ jobs:
         platform: ${{ fromJson(needs.validate-release.outputs.platforms_json) }}
         image_kind:
           - builder-base
-          - stack-node-base
           - stack-node-build
           - stack-node-run
     steps:
@@ -639,9 +492,6 @@ jobs:
           case "${IMAGE_KIND}" in
             builder-base)
               image="${IMAGE_PREFIX}/builder-base:${RELEASE_TAG}"
-              ;;
-            stack-node-base)
-              image="${IMAGE_PREFIX}/stack-node:base-${RELEASE_TAG}"
               ;;
             stack-node-build)
               image="${IMAGE_PREFIX}/stack-node:build-${RELEASE_TAG}"
@@ -708,13 +558,13 @@ jobs:
           severity: CRITICAL
           skip-setup-trivy: true
 
-  verify-node:
-    name: Verify Node.js stack-node:${{ matrix.stack }}-${{ matrix.node_line.node_major }} ${{ matrix.platform }}
+  verify-stack-and-builder:
+    name: Verify Node ${{ matrix.node_line.node_major }} image ABI on ${{ matrix.platform.architecture }}
     needs:
       - scan-release-images
       - validate-release
     if: needs.validate-release.outputs.release_enabled == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.platform.runner }}
     permissions:
       contents: read
       packages: read
@@ -722,67 +572,36 @@ jobs:
       fail-fast: false
       matrix:
         node_line: ${{ fromJson(needs.validate-release.outputs.node_lines) }}
-        platform: ${{ fromJson(needs.validate-release.outputs.platforms_json) }}
-        stack:
-          - build
-          - run
+        platform:
+          - architecture: amd64
+            runner: ubuntu-latest
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      BUILD_IMAGE: ${{ needs.validate-release.outputs.image_prefix }}/stack-node:build-${{ matrix.node_line.release_tag }}
+      BUILDER_IMAGE: ${{ needs.validate-release.outputs.image_prefix }}/builder-base:${{ matrix.node_line.release_tag }}
+      RUN_IMAGE: ${{ needs.validate-release.outputs.image_prefix }}/stack-node:run-${{ matrix.node_line.release_tag }}
+      EXPECTED_NODE_MAJOR: ${{ matrix.node_line.node_major }}
+      EXPECTED_ARCHITECTURE: ${{ matrix.platform.architecture }}
+      EXPECTED_STACK_ID: ${{ needs.validate-release.outputs.stack_id }}
     steps:
-      - name: Setup QEMU
-        uses: docker/setup-qemu-action@v4.4.0
-
-      - name: Login to GHCR
-        uses: docker/login-action@v4.6.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify Node.js major
-        env:
-          EXPECTED_NODE_MAJOR: ${{ matrix.node_line.node_major }}
-          IMAGE: ${{ needs.validate-release.outputs.image_prefix }}/stack-node:${{ matrix.stack }}-${{ matrix.node_line.release_tag }}
-          PLATFORM: ${{ matrix.platform }}
-        run: docker run --rm --pull always --platform "${PLATFORM}" "${IMAGE}" node --version | grep "^v${EXPECTED_NODE_MAJOR}\\."
-
-  verify-builder-node:
-    name: Verify Node.js builder ${{ matrix.node_line.node_major }} ${{ matrix.platform }}
-    needs:
-      - scan-release-images
-      - validate-release
-    if: needs.validate-release.outputs.release_enabled == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-    strategy:
-      fail-fast: false
-      matrix:
-        node_line: ${{ fromJson(needs.validate-release.outputs.node_lines) }}
-        platform: ${{ fromJson(needs.validate-release.outputs.platforms_json) }}
-    steps:
-      - name: Setup QEMU
-        uses: docker/setup-qemu-action@v4.4.0
-
-      - name: Login to GHCR
-        uses: docker/login-action@v4.6.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify Node.js major
-        env:
-          EXPECTED_NODE_MAJOR: ${{ matrix.node_line.node_major }}
-          IMAGE: ${{ needs.validate-release.outputs.image_prefix }}/builder-base:${{ matrix.node_line.release_tag }}
-          PLATFORM: ${{ matrix.platform }}
-        run: docker run --rm --pull always --platform "${PLATFORM}" --entrypoint node "${IMAGE}" --version | grep "^v${EXPECTED_NODE_MAJOR}\\."
+      - name: Verify the native stack identity and build environment
+        run: |
+          test "$(docker version --format '{{.Server.Arch}}')" = "${EXPECTED_ARCHITECTURE}"
+          docker run --rm --pull always --entrypoint sh "${RUN_IMAGE}" \
+            -ec 'test "$(id -u):$(id -g)" = 1000:1000'
+          test "$(docker image inspect --format '{{index .Config.Labels "io.buildpacks.stack.id"}}' "${RUN_IMAGE}")" = "${EXPECTED_STACK_ID}"
+          for image in "${BUILD_IMAGE}" "${BUILDER_IMAGE}"; do
+            docker run --rm --pull always --entrypoint sh "${image}" \
+              -ec 'test "$(id -u):$(id -g)" = 1000:1000 && test "$ATLS_NODE_MAJOR" = "$1" && test "$CNB_STACK_ID" = "$2"' \
+              sh "${EXPECTED_NODE_MAJOR}" "${EXPECTED_STACK_ID}"
+          done
 
   complete-release:
     name: Publish GitHub release
     needs:
       - validate-release
-      - verify-node
-      - verify-builder-node
+      - verify-stack-and-builder
     if: needs.validate-release.outputs.release_enabled == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -809,70 +628,3 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.validate-release.outputs.release_version }}
         run: yarn semantic-release
-
-  promote-release-images:
-    name: Promote release images Node ${{ matrix.node_line.node_major }}
-    needs:
-      - complete-release
-      - publish-buildpack-group
-      - scan-release-images
-      - validate-release
-      - verify-builder-node
-      - verify-node
-    if: needs.complete-release.outputs.released == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        node_line: ${{ fromJson(needs.validate-release.outputs.node_lines) }}
-    steps:
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
-
-      - name: Login to GHCR
-        uses: docker/login-action@v4.6.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Promote stack and builder tags
-        env:
-          DEFAULT_NODE_MAJOR: ${{ needs.validate-release.outputs.default_node_major }}
-          BUILDPACK_GROUP_IMAGE: ${{ needs.publish-buildpack-group.outputs.image }}
-          IMAGE_PREFIX: ${{ needs.validate-release.outputs.image_prefix }}
-          NODE_MAJOR: ${{ matrix.node_line.node_major }}
-          RELEASE_TAG: ${{ matrix.node_line.release_tag }}
-        run: |
-          base_tags=(--tag "${IMAGE_PREFIX}/stack-node:base-${NODE_MAJOR}")
-          build_tags=(--tag "${IMAGE_PREFIX}/stack-node:build-${NODE_MAJOR}")
-          run_tags=(--tag "${IMAGE_PREFIX}/stack-node:run-${NODE_MAJOR}")
-
-          if [[ "${NODE_MAJOR}" == "${DEFAULT_NODE_MAJOR}" ]]; then
-            base_tags+=(--tag "${IMAGE_PREFIX}/stack-node:base")
-            build_tags+=(--tag "${IMAGE_PREFIX}/stack-node:build")
-            run_tags+=(--tag "${IMAGE_PREFIX}/stack-node:run")
-          fi
-
-          docker buildx imagetools create \
-            "${base_tags[@]}" \
-            "${IMAGE_PREFIX}/stack-node:base-${RELEASE_TAG}"
-
-          docker buildx imagetools create \
-            "${build_tags[@]}" \
-            "${IMAGE_PREFIX}/stack-node:build-${RELEASE_TAG}"
-
-          docker buildx imagetools create \
-            "${run_tags[@]}" \
-            "${IMAGE_PREFIX}/stack-node:run-${RELEASE_TAG}"
-
-          docker buildx imagetools create \
-            --tag "${IMAGE_PREFIX}/builder-base:${NODE_MAJOR}" \
-            "${IMAGE_PREFIX}/builder-base:${RELEASE_TAG}"
-
-          docker buildx imagetools create \
-            --tag "${IMAGE_PREFIX}/buildpack-yarn-workspace:${NODE_MAJOR}" \
-            "${BUILDPACK_GROUP_IMAGE}"
