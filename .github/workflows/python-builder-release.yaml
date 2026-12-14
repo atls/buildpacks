@@ -46,7 +46,7 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
       - name: Install multi-platform emulation
-        run: sudo apt-get update && sudo apt-get install --yes qemu-user-static
+        run: sudo apt-get update && sudo apt-get install --yes qemu-user-binfmt
 
       - name: Set up Docker with the containerd image store
         uses: docker/setup-docker-action@v5.7.0
