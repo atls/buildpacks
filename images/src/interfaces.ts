@@ -53,6 +53,7 @@ export interface BuildOptions {
   client?: Pick<ImageRegistry, 'inspect'>
   environment?: NodeJS.ProcessEnv
   pack?: string
+  docker?: string
   path?: string
   temporaryRoot?: string
 }

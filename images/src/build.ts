@@ -1,5 +1,6 @@
 import type { BuildOptions }      from './interfaces.ts'
 
+import { execFile }               from 'node:child_process'
 import { spawn }                  from 'node:child_process'
 import { randomUUID }             from 'node:crypto'
 import { access }                 from 'node:fs/promises'
@@ -9,11 +10,14 @@ import { writeFile }              from 'node:fs/promises'
 import { tmpdir }                 from 'node:os'
 import { join }                   from 'node:path'
 import { resolve as resolvePath } from 'node:path'
+import { promisify }              from 'node:util'
 
 import { checkDigest }            from './references.ts'
 import { checkRepository }        from './references.ts'
 import { registry }               from './registry.ts'
 import { releasePlan }            from './versions.ts'
+
+const execute = promisify(execFile)
 
 export const buildImage = async ({
   image,
@@ -33,6 +37,7 @@ export const buildImage = async ({
   client = registry,
   environment = process.env,
   pack = 'pack',
+  docker = 'docker',
   path = environment.GITHUB_WORKSPACE || process.cwd(),
   temporaryRoot = environment.RUNNER_TEMP || tmpdir(),
 }: BuildOptions) => {
@@ -62,6 +67,34 @@ export const buildImage = async ({
   let temporaryDirectory: string | undefined
 
   try {
+    const packEnvironment = { ...environment }
+    delete packEnvironment.BUILD_ENV
+    delete packEnvironment.INPUT_BUILDENV
+
+    const requirement = buildEnv
+      .split('\n')
+      .map((line) => line.trim())
+      .findLast((line) => line === 'BP_REQUIRE' || line.startsWith('BP_REQUIRE='))
+    const requestedExtensions = requirement?.includes('=')
+      ? requirement.slice('BP_REQUIRE='.length)
+      : requirement && packEnvironment.BP_REQUIRE
+    if (publish && !projectPath && requestedExtensions?.trim()) {
+      if (!runImage) {
+        const { stdout } = await execute(
+          pack,
+          ['builder', 'inspect', builder, '--depth', '0', '--output', 'json'],
+          { env: packEnvironment }
+        )
+        const descriptor: { remote_info?: { run_images?: Array<{ name: string }> } } =
+          JSON.parse(stdout)
+        runImage = descriptor.remote_info?.run_images?.[0]?.name
+        if (!runImage)
+          throw new Error('Builder does not declare a run image for extension publication')
+      }
+      // Pack builds the extender from the daemon even when publishing to a registry.
+      await execute(docker, ['pull', runImage], { env: packEnvironment })
+    }
+
     const args = ['build', image, '--builder', builder]
     if (!projectPath && buildpack) args.push('--buildpack', buildpack)
     args.push('--path', path, '--trust-builder')
@@ -80,10 +113,6 @@ export const buildImage = async ({
       })
       args.push('--env-file', environmentFile)
     }
-
-    const packEnvironment = { ...environment }
-    delete packEnvironment.BUILD_ENV
-    delete packEnvironment.INPUT_BUILDENV
 
     await new Promise<void>((resolve, reject) => {
       const child = spawn(pack, args, { env: packEnvironment, stdio: 'inherit' })

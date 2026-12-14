@@ -58,6 +58,46 @@ test('an absent build environment does not create an environment file', async (c
   assert.equal(invocation.environmentFile, undefined)
 })
 
+test('publication with BP_REQUIRE preloads the run image before Pack starts the build', async (context) => {
+  const { options, readInvocation } = await createPublisher(context)
+  const commands = join(options.path, 'commands.jsonl')
+  await buildImage({
+    ...options,
+    docker: options.pack,
+    buildEnv: 'BP_REQUIRE=htop',
+    environment: { ...options.environment, PACK_COMMAND_LOG: commands },
+  })
+  const calls = (await readFile(commands, 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  assert.deepEqual(calls.slice(0, 2), [
+    ['builder', 'inspect', options.builder, '--depth', '0', '--output', 'json'],
+    ['pull', 'registry.invalid/run:24'],
+  ])
+  const invocation = await readInvocation()
+  assert.equal(invocation.contents, 'BP_REQUIRE=htop\n')
+  assert.equal(
+    invocation.args[invocation.args.indexOf('--run-image') + 1],
+    'registry.invalid/run:24'
+  )
+  assert.ok(invocation.args.includes('--publish'))
+})
+
+test('local verification passes BP_REQUIRE without invoking Docker pull or publishing', async (context) => {
+  const { options, readInvocation } = await createPublisher(context)
+  await buildImage({
+    ...options,
+    docker: 'unexpected-docker-invocation',
+    latestImage: undefined,
+    publish: false,
+    buildEnv: 'BP_REQUIRE=htop',
+  })
+  const invocation = await readInvocation()
+  assert.equal(invocation.contents, 'BP_REQUIRE=htop\n')
+  assert.equal(invocation.args.includes('--publish'), false)
+})
+
 test('GitHub action inputs reach Pack without exposing INPUT_BUILDENV to its environment', async (context) => {
   const { options, readInvocation } = await createPublisher(context)
   await runBuildAction(
