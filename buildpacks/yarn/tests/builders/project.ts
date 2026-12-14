@@ -87,6 +87,7 @@ export const createProject = async (directory: string, scenario: Scenario) => {
       `yarnPath: ${yarn}`,
       'nodeLinker: pnp',
       `enableGlobalCache: ${scenario.cache === 'global'}`,
+      ...(scenario.globalFolder ? [`globalFolder: ${scenario.globalFolder}`] : []),
       'cacheFolder: .yarn/cache',
       '',
     ].join('\n')

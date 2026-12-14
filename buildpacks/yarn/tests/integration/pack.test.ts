@@ -66,13 +66,20 @@ after(async () => {
 const scenarios: Array<Scenario> = [
   { name: 'root-local', target: 'root', cache: 'local', node: 24 },
   { name: 'root-global', target: 'root', cache: 'global', node: 26, unnamed: true },
-  { name: 'workspace-local', target: 'app', cache: 'local', node: 24 },
+  {
+    name: 'workspace-local',
+    target: 'app',
+    cache: 'local',
+    globalFolder: '../.yarn/berry',
+    node: 24,
+  },
   { name: 'workspace-global', target: 'app', cache: 'global', node: 26 },
   { name: 'workspace-unnamed-root', target: 'app', cache: 'global', node: 24, unnamed: true },
   {
     name: 'workspace-root-raijin',
     target: 'app',
     cache: 'global',
+    globalFolder: '../.yarn/berry',
     node: 24,
     unnamed: true,
     rootWorkspaceDependency: true,
@@ -267,6 +274,9 @@ const verifyScenario = async (scenario: Scenario, context: TestContext) => {
     image
   )
   container = launch.stdout.trim()
+  if (scenario.globalFolder) {
+    await docker('exec', container, 'sh', '-ec', 'test "$(id -u)" = 1000 && test ! -e /.yarn')
+  }
   if (scenario.extensionCheck) {
     const { stdout } = await docker('exec', container, 'id', '-u')
     assert.equal(stdout.trim(), '1000')

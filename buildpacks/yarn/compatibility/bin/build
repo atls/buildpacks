@@ -8,6 +8,14 @@ if [ -n "${ATLS_NODE_MAJOR:-}" ]; then
 fi
 
 [ -f .yarnrc.yml ] || exit 0
+global_folder="$(yq -r '.globalFolder // empty' .yarnrc.yml)" || exit 1
+if [ -n "${global_folder}" ]; then
+  layer="${1:?Missing layers directory}/yarn-global"
+  mkdir -p -- "${layer}/env" || exit 1
+  printf '%s\n' '[types]' 'build = true' 'launch = true' 'cache = false' > "${layer}.toml" || exit 1
+  printf '%s' "${layer}" > "${layer}/env/YARN_GLOBAL_FOLDER.default" || exit 1
+fi
+
 yarn_path="$(yq -r '.yarnPath // empty' .yarnrc.yml)" || exit 1
 [ -n "${yarn_path}" ] || exit 0
 
