@@ -243,6 +243,8 @@ __metadata:
 "@atls/images@workspace:images":
   version: 0.0.0-use.local
   resolution: "@atls/images@workspace:images"
+  bin:
+    atls-pack-test-fixture: ./tests/mocks/pack.js
   languageName: unknown
   linkType: soft
 

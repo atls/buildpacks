@@ -1,16 +1,15 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const pack = fileURLToPath(new URL('../mocks/pack.js', import.meta.url))
 
 export const createPublisher = async (context) => {
   const directory = await mkdtemp(join(tmpdir(), 'atls-publish-image-test-'))
   context.after(() => rm(directory, { recursive: true, force: true }))
-  const pack = join(directory, 'pack.mjs')
   const log = join(directory, 'pack.json')
   const buildEnv = 'SYNTHETIC_API_KEY=fixture-not-a-secret'
-  const script = await readFile(new URL('../mocks/pack.js', import.meta.url), 'utf8')
-  await writeFile(pack, `#!/usr/bin/env node\n${script}`)
-  await chmod(pack, 0o700)
   return {
     options: {
       image: 'registry.invalid/app:revision',

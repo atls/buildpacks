@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { readFile, stat, writeFile } from 'node:fs/promises'
 
 const args = process.argv.slice(2)

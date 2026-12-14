@@ -3,6 +3,9 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
+  "bin": {
+    "atls-pack-test-fixture": "./tests/mocks/pack.js"
+  },
   "scripts": {
     "test": "node --test tests/unit/*.test.js tests/integration/*.test.js"
   },
