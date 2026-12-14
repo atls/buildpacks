@@ -1,0 +1,9 @@
+#!/bin/sh
+plan="${CNB_BUILD_PLAN_PATH:?Missing build plan path}"
+requested=$(printf '%s' "${BP_REQUIRE:-}" | tr '[:space:]' ',') || exit 1
+
+for extension in curl htop graphql-hive; do
+  case ",${requested}," in
+    *",${extension},"*) printf '[[requires]]\nname = "%s"\n' "$extension" >> "$plan" || exit 1 ;;
+  esac
+done

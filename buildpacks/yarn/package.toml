@@ -1,0 +1,14 @@
+[buildpack]
+uri = "${BUILDPACK_DIR}"
+
+[[dependencies]]
+uri = "${REQUIREMENTS_BUILDPACK_URI}"
+
+[[dependencies]]
+uri = "${COMPATIBILITY_BUILDPACK_URI}"
+
+[[dependencies]]
+uri = "${WORKSPACE_BUILDPACK_URI}"
+
+[[dependencies]]
+uri = "${NODE_BUILDPACK_URI}"

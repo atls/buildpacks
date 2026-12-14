@@ -1,217 +1,102 @@
 # ATLS Buildpacks
 
-Buildpacks and builders for Node.js applications that use Yarn workspaces and
-Python applications that use uv.
+Public Cloud Native Buildpacks images for Yarn Plug'n'Play workspaces and Python
+applications using uv.
 
-The images are published in GitHub Container Registry. They are public and can
-be used with pack, CI jobs, or any tool that accepts Cloud Native Buildpacks
-builder and buildpack images.
+## Build A Node.js Application
 
-## Build An Application
+The application needs a start script. A build script is optional.
 
-These examples assume a Yarn project with a checked runtime selected by
-`yarnPath` and a production `start` script in package.json.
-
-Use Node 26 for new applications:
+Choose a release from [Releases](https://github.com/atls/buildpacks/releases) and
+use the same version for the builder and buildpack. For Node 26:
 
 ```bash
+version=2.0.0
 pack build my-app \
-  --builder ghcr.io/atls/builder-base:26 \
-  --buildpack ghcr.io/atls/buildpack-yarn-workspace:26
+  --builder ghcr.io/atls/builder-base:26-${version} \
+  --buildpack ghcr.io/atls/buildpack-yarn-workspace:${version} \
+  --trust-builder \
+  --trust-extra-buildpacks
 ```
 
-Use Node 24 when the application must stay on Node 24:
+For Node 24, replace 26 in the builder tag with 24.
+
+The builder selects the Node.js line. The buildpack supports both committed
+local Yarn caches and global caching. Yarn configures Plug'n'Play; the start
+script does not need to repeat its loader flags.
+
+## Select A Workspace
+
+Run Pack from the project root and pass the exact workspace name:
 
 ```bash
+version=2.0.0
 pack build my-app \
-  --builder ghcr.io/atls/builder-base:24 \
-  --buildpack ghcr.io/atls/buildpack-yarn-workspace:24
+  --builder ghcr.io/atls/builder-base:24-${version} \
+  --buildpack ghcr.io/atls/buildpack-yarn-workspace:${version} \
+  --env WORKSPACE=@example/app \
+  --trust-builder \
+  --trust-extra-buildpacks
 ```
 
-The builder provides the Node stack and CNB lifecycle. The buildpack prepares a
-Yarn workspace application for build and launch.
+The selected workspace supplies start and, when needed, build. The root package
+does not need either script. Production dependencies declared at the root remain
+available to application workspaces.
+
+Omit WORKSPACE to build and start the root workspace, including a root without
+a package name.
 
 ## Build A Python Application
 
-Use the Python builder for a project with pyproject.toml, uv.lock, and
-.python-version. Set the launch command in a Procfile:
+Use the Python builder with pyproject.toml, uv.lock and .python-version.
+Set the launch command in a Procfile:
 
 ```text
 web: python app.py
 ```
 
-Build the application with Pack, trusting the builder to use its embedded lifecycle:
-
-```bash
-pack build my-app --builder ghcr.io/atls/builder-python:latest --trust-builder
-```
-
-The builder uses the Heroku Python buildpack and Heroku's supported Ubuntu stack.
-
-## Select An Application Workspace
-
-Pass the project root and the exact workspace name when building an application
-inside a monorepo:
-
 ```bash
 pack build my-app \
-  --path . \
-  --builder ghcr.io/atls/builder-base:24 \
-  --buildpack ghcr.io/atls/buildpack-yarn-workspace:24 \
-  --env WORKSPACE=@example/app
+  --builder ghcr.io/atls/builder-python:latest \
+  --trust-builder
 ```
 
-`WORKSPACE` selects an application in this buildpack; it is not a Yarn or CNB
-standard variable. The selected workspace supplies a production `start` script.
-Yarn runs its `build` script when present, focuses production dependencies, and
-launches `start`. The root package does not need either script. Yarn retains ownership of workspace
-dependencies, patches and Plug'n'Play state; the buildpack does not create a
-standalone package or rewrite dependency resolutions.
+## Images And Tags
 
-The buildpack installs dependencies even when the source project
-uses a global cache outside its directory. A CNB cache layer supplies the Yarn
-global-folder location for build and launch without rewriting `.yarnrc.yml`.
-An environment override of `YARN_GLOBAL_FOLDER` pointing elsewhere is rejected
-before installation. With global caching disabled, Yarn's effective `cacheFolder`
-must stay inside the application or that layer; external paths are rejected
-before installation as well.
+| Image                                 | Purpose                                                    |
+| ------------------------------------- | ---------------------------------------------------------- |
+| ghcr.io/atls/builder-base             | Node.js builder, tagged as Node-line plus release version. |
+| ghcr.io/atls/buildpack-yarn-workspace | Yarn workspace buildpack, tagged with the release version. |
+| ghcr.io/atls/builder-python           | Python and uv builder.                                     |
+| ghcr.io/atls/stack-node               | Node builder's build and run images.                       |
 
-The project remains the application context. Production focus does not remove
-unrelated source files or guarantee a minimal image. Without `WORKSPACE`, the
-same build, production focus and launch sequence applies to the root workspace.
+The supported platforms are linux/amd64 and linux/arm64. Node.js lines are 24
+and 26.
+
+Application processes run as the non-root heroku user, with UID/GID 1000, on
+the Heroku Ubuntu stack.
+
+Versioned Node references use these forms:
+
+- ghcr.io/atls/builder-base:24-2.0.0
+- ghcr.io/atls/builder-base:26-2.0.0
+- ghcr.io/atls/buildpack-yarn-workspace:2.0.0
+- ghcr.io/atls/stack-node:build-24-2.0.0
+- ghcr.io/atls/stack-node:run-24-2.0.0
+
+A digest can pin any image to its exact content. Existing numeric-only channels
+such as builder-base:24 and buildpack-yarn-workspace:24 belong to the previous
+interface; use versioned references when adopting this major release.
 
 ## GitHub Actions
 
-- [Select image targets](buildpacks/image-targets/action.yml)
-- [Build or publish CNB images](buildpacks/publish-image/README.md)
-- [Prepare pinned buildpack packages](buildpacks/prepare-buildpacks/README.md)
-- [Release verified images](buildpacks/release-images/action.yml)
-
-## Images
-
-| Image                                 | Use it for                                            |
-| ------------------------------------- | ----------------------------------------------------- |
-| ghcr.io/atls/builder-base             | Building application images with the ATLS Node stack. |
-| ghcr.io/atls/builder-python           | Building Python application images with uv.           |
-| ghcr.io/atls/buildpack-yarn-workspace | Building Yarn workspace applications.                 |
-| ghcr.io/atls/stack-node               | Stack base, build and run images used by the builder. |
-
-All release images are published for linux/amd64 and linux/arm64.
-
-## Tags
-
-Use Node-line tags for normal application builds:
-
-- ghcr.io/atls/builder-base:26
-- ghcr.io/atls/buildpack-yarn-workspace:26
-
-Available Node lines:
-
-- Node 24
-- Node 26
-
-Node-line tags move to the latest published image for that Node line. Use them
-when an application should receive the current validated builder and buildpack
-for its Node version.
-
-Use semantic version tags when a rollout needs a fixed buildpack version:
-
-- ghcr.io/atls/buildpack-yarn-workspace:0.2.2
-
-Stack images use role-specific tags:
-
-- ghcr.io/atls/stack-node:base-26
-- ghcr.io/atls/stack-node:build-26
-- ghcr.io/atls/stack-node:run-26
-
-The same tags exist for Node 24. Tags without a Node suffix currently point to
-the default Node line, which is Node 26:
-
-- ghcr.io/atls/stack-node:base
-- ghcr.io/atls/stack-node:build
-- ghcr.io/atls/stack-node:run
-
-For application configuration, prefer explicit Node-line tags such as
-builder-base:26 and buildpack-yarn-workspace:26.
-
-## Releases
-
-The repository uses one semantic-release version for buildpack components,
-extensions and their composite. Conventional Commits select the next version;
-release PRs and committed version-bump records are not used. Existing
-`buildpack-root-<version>` tags provide the release history, including releases
-created before this transition. Existing component tags remain historical.
-
-The GHCR workflow first asks semantic-release for a dry-run version. It uses that
-version for component tags and `<node-major>-<version>` builder/stack
-tags, builds both supported architectures, and runs the existing manifest,
-security and runtime checks. Only then does semantic-release create the GitHub
-release. The Node 24/26 channels are promoted after that release succeeds.
-
-CNB TOML files are packaging templates. The existing packaging step substitutes
-the supplied `RELEASE_VERSION` with `envsubst`; it does not calculate a version,
-rewrite dependency resolutions or commit generated metadata. For a local package,
-provide an explicit test version to `scripts/prepare-buildpack-package.sh` and
-pass the generated package config to `pack buildpack package`. Builder templates
-also require `IMAGE_PREFIX` and `RELEASE_TAG` when rendered.
-
-A failed publication may leave immutable artifacts behind. There is no custom
-retry engine or promise of an atomic cross-provider release. A green version
-preview alone is not a completed release.
-
-## Yarn Workspace Buildpack
-
-buildpack-yarn-workspace is the application buildpack for Yarn Plug'n'Play
-workspace projects, with either provided local caches or a global cache.
-
-The application supplies its production launch command as `scripts.start` in
-package.json.
-
-Yarn configures Plug'n'Play for the application process. The buildpack registers
-a direct CNB process running the checked Yarn runtime through Node, without a
-generated shell launcher, and enables Node source maps. The application launch
-script can stay simple:
-
-```json
-{
-  "scripts": {
-    "start": "node server.js"
-  }
-}
-```
-
-The image start buildpack runs yarn run start. That script should start the
-application entrypoint. Do not duplicate Yarn's Plug'n'Play loader flags in it.
-The runtime is executed directly, so an ESM Yarn bundle with top-level await does
-not need a CommonJS compatibility wrapper or a globally installed Yarn.
-
-## Builder And Buildpack
-
-builder-base is a base builder. It does not make every application buildable by
-itself.
-
-For Yarn workspace applications, pass both images:
-
-```bash
-pack build my-app \
-  --builder ghcr.io/atls/builder-base:26 \
-  --buildpack ghcr.io/atls/buildpack-yarn-workspace:26
-```
-
-Tools that wrap CNB builds should use the same pair: one builder image and one
-application buildpack image for the selected Node line.
+The [application images action](images/README.md) selects image targets, prepares
+pinned CNB packages, builds candidates and releases verified images. It supports
+both Yarn workspaces and prepared projects with a native project.toml.
 
 ## Registry
 
-- [builder-base](https://github.com/orgs/atls/packages/container/package/builder-base)
-- [buildpack-yarn-workspace](https://github.com/orgs/atls/packages/container/package/buildpack-yarn-workspace)
-- [stack-node](https://github.com/orgs/atls/packages/container/package/stack-node)
-
-Component buildpacks and extensions are also published in GHCR:
-
-- buildpack-yarn-cache
-- buildpack-yarn-workspace-start
-- buildpack-require-extension
-- buildpack-extension-curl
-- buildpack-extension-htop
-- buildpack-extension-graphql-hive
+- [Node builder](https://github.com/orgs/atls/packages/container/package/builder-base)
+- [Yarn workspace buildpack](https://github.com/orgs/atls/packages/container/package/buildpack-yarn-workspace)
+- [Python builder](https://github.com/orgs/atls/packages/container/package/builder-python)
+- [Node stack](https://github.com/orgs/atls/packages/container/package/stack-node)

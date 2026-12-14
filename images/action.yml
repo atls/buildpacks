@@ -1,0 +1,128 @@
+name: Application images
+description: Select, build and release application images through the Buildpacks contract
+inputs:
+  operation:
+    description: select, packages, build or release
+    required: false
+    default: build
+  base:
+    description: Exact comparison commit for selection
+    required: false
+  include:
+    description: Legacy workspace include globs
+    required: false
+  exclude:
+    description: Legacy workspace exclude globs
+    required: false
+  targets:
+    description: JSON image targets with pathsInclude and pathsExclude
+    required: false
+  directory:
+    description: Destination for pinned CNB packages
+    required: false
+  packages:
+    description: JSON package name, URL and SHA-256 records
+    required: false
+  releases:
+    description: JSON verified candidate release records
+    required: false
+  image:
+    description: Versioned image reference
+    required: false
+  latestImage:
+    description: Latest image reference
+    required: false
+  repository:
+    description: Untagged image repository for release mode
+    required: false
+  releaseType:
+    description: Explicit pre-alpha, alpha, pre-beta, beta or stable release
+    required: false
+  releaseVersion:
+    description: Version compatible with the selected release type
+    required: false
+  stableLatest:
+    description: Opt in to latest for a stable release
+    required: false
+    default: 'false'
+  workspace:
+    description: Exact Yarn workspace name
+    required: false
+  path:
+    description: Prepared project directory containing project.toml, relative to GITHUB_WORKSPACE
+    required: false
+  runImage:
+    description: Run image reference, optionally pinned by digest
+    required: false
+  trustExtraBuildpacks:
+    description: Explicitly trust additional buildpacks to use the builder lifecycle
+    required: false
+    default: 'false'
+  publish:
+    description: Publish to a registry; false exports a local image for verification
+    required: false
+    default: 'true'
+  builder:
+    description: Pack builder image
+    required: false
+  buildpack:
+    description: Pack buildpack image for the Yarn workspace route only
+    required: false
+  buildEnv:
+    description: Optional newline-separated build-time environment
+    required: false
+outputs:
+  matrix:
+    description: Selected image targets
+    value: ${{ steps.images.outputs.matrix }}
+  directory:
+    description: Absolute package directory
+    value: ${{ steps.images.outputs.directory }}
+  files:
+    description: Verified package paths
+    value: ${{ steps.images.outputs.files }}
+  image:
+    description: Local image name or published candidate reference pinned by digest
+    value: ${{ steps.images.outputs.image }}
+  release:
+    description: Candidate release record for consumer verification
+    value: ${{ steps.images.outputs.release }}
+  releases:
+    description: Published versions and promoted channels
+    value: ${{ steps.images.outputs.releases }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7.1.0
+      with:
+        node-version: '24'
+    - uses: regclient/actions/regctl-installer@dd58ad94f76adb73d8ac1bf75ed25f01545d5b32
+      if: inputs.operation == 'release'
+      with:
+        release: v0.12.0
+    - id: images
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/action.js"
+      env:
+        INPUT_OPERATION: ${{ inputs.operation }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_INCLUDE: ${{ inputs.include }}
+        INPUT_EXCLUDE: ${{ inputs.exclude }}
+        INPUT_TARGETS: ${{ inputs.targets }}
+        INPUT_DIRECTORY: ${{ inputs.directory }}
+        INPUT_PACKAGES: ${{ inputs.packages }}
+        INPUT_RELEASES: ${{ inputs.releases }}
+        INPUT_IMAGE: ${{ inputs.image }}
+        INPUT_LATESTIMAGE: ${{ inputs.latestImage }}
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        INPUT_RELEASETYPE: ${{ inputs.releaseType }}
+        INPUT_RELEASEVERSION: ${{ inputs.releaseVersion }}
+        INPUT_STABLELATEST: ${{ inputs.stableLatest }}
+        INPUT_WORKSPACE: ${{ inputs.workspace }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_RUNIMAGE: ${{ inputs.runImage }}
+        INPUT_TRUSTEXTRABUILDPACKS: ${{ inputs.trustExtraBuildpacks }}
+        INPUT_PUBLISH: ${{ inputs.publish }}
+        INPUT_BUILDER: ${{ inputs.builder }}
+        INPUT_BUILDPACK: ${{ inputs.buildpack }}
+        INPUT_BUILDENV: ${{ inputs.buildEnv }}
