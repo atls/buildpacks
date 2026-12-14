@@ -1,21 +1,42 @@
 name: Python builder release
 
 on:
-  pull_request_target:
-    types:
-      - closed
+  workflow_dispatch:
+  push:
     branches:
       - master
     paths:
       - builders/python/**
       - stacks/heroku/**
 
+concurrency:
+  group: python-builder-release
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
+  accept:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      accepted: ${{ github.event_name == 'workflow_dispatch' || steps.merge.outputs.accepted == 'true' }}
+    steps:
+      - name: Verify the merged revision
+        if: github.event_name == 'push'
+        id: merge
+        uses: atls/shared/.github/actions/images/accept@master
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   publish-run-image:
-    if: github.event.pull_request.merged == true
+    needs: accept
+    if: needs.accept.outputs.accepted == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -25,10 +46,10 @@ jobs:
       procfile_release_tag: ${{ steps.sources.outputs.procfile_release_tag }}
       python_release_tag: ${{ steps.sources.outputs.python_release_tag }}
     steps:
-      - name: Checkout merged source
+      - name: Checkout release revision
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.sha }}
 
       - name: Resolve Heroku sources
         id: sources
@@ -101,10 +122,10 @@ jobs:
           - architecture: arm64
             runner: ubuntu-24.04-arm
     steps:
-      - name: Checkout merged source
+      - name: Checkout release revision
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.sha }}
 
       - name: Log in to GHCR
         uses: docker/login-action@v4.6.0
