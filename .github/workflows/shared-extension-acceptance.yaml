@@ -1,0 +1,154 @@
+name: Shared extension acceptance
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [test/shared-extension-runtime]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  prepare:
+    if: github.repository == 'atls/buildpacks' && (github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/shared-extension-runtime'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      builder: ${{ steps.images.outputs.builder }}
+      buildpack: ${{ steps.images.outputs.buildpack }}
+      lifecycle: ${{ steps.images.outputs.lifecycle }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: c0f796d9435c3ddc6195fb95828a18b42c3f02e2
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+      - uses: docker/setup-buildx-action@v4.0.0
+      - uses: buildpacks/github-actions/setup-pack@v6.1.1
+        with:
+          pack-version: 0.40.9
+      - uses: regclient/actions/regctl-installer@1516fd3e2a1a415d6617e139f0b07a490db3bd9c
+        with:
+          release: v0.12.0
+      - uses: docker/login-action@v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: images
+        name: Publish isolated acceptance artifacts
+        env:
+          IMAGE_PREFIX: ghcr.io/atls/shared-extension-acceptance
+          RELEASE_VERSION: 2.0.0-test.1
+          RELEASE_TAG: acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          NODE_VERSION: '24'
+          PLATFORMS: linux/amd64
+          HEROKU_BASE_IMAGES_CONTEXT: https://github.com/heroku/base-images.git#fa2df99864958d012d4152849d07f6695f38440b
+        run: |
+          test "$(uname -m)" = x86_64
+          lifecycle="$RUNNER_TEMP/lifecycle"
+          mkdir "$lifecycle"
+          cp acceptance/shared/lifecycle.Dockerfile "$lifecycle/Dockerfile"
+          curl --retry 5 --fail --silent --show-error --location \
+            https://github.com/buildpacks/lifecycle/releases/download/v0.21.26/lifecycle-v0.21.26%2Blinux.x86-64.tgz \
+            --output "$lifecycle/lifecycle.tgz"
+          printf '%s  %s\n' e32dd011ba25e8559b96be1a670c6cf67111f85201bdb2a2c76b864b542e3e04 "$lifecycle/lifecycle.tgz" | sha256sum --check
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+            --push --tag "$IMAGE_PREFIX/lifecycle:$RELEASE_TAG" "$lifecycle"
+
+          cd candidate
+          docker buildx bake -f stacks/node/docker-bake.hcl stack --push
+          for name in curl htop graphql-hive; do
+            stage="$RUNNER_TEMP/$name"
+            cp -R "extensions/$name" "$stage"
+            envsubst "\${RELEASE_VERSION}" < "extensions/$name/extension.toml" > "$stage/extension.toml"
+            pack extension package "$IMAGE_PREFIX/buildpack-extension-$name:$RELEASE_TAG" \
+              --path "$stage" --target linux/amd64 --publish
+          done
+
+          layout="$(node buildpacks/yarn/package.ts "$RUNNER_TEMP/package" | jq -er .layout)"
+          regctl image copy "$layout" "$IMAGE_PREFIX/yarn:$RELEASE_TAG"
+
+          export BUILD_IMAGE="$IMAGE_PREFIX/stack-node:build-$RELEASE_TAG"
+          export RUN_IMAGE="$IMAGE_PREFIX/stack-node:run-$RELEASE_TAG"
+          envsubst "\${BUILD_IMAGE} \${RUN_IMAGE} \${IMAGE_PREFIX} \${RELEASE_VERSION}" < builders/node/builder.toml |
+            sed "/^uri = /s/:${RELEASE_VERSION}\"$/:${RELEASE_TAG}\"/" > "$RUNNER_TEMP/builder.toml"
+          pack builder create "$IMAGE_PREFIX/builder:$RELEASE_TAG" \
+            --config "$RUNNER_TEMP/builder.toml" --target linux/amd64 --publish
+          for component in builder lifecycle buildpack; do
+            image="$IMAGE_PREFIX/$component"
+            if [ "$component" = buildpack ]; then image="$IMAGE_PREFIX/yarn"; fi
+            printf '%s=%s@%s\n' "$component" "$image" "$(regctl manifest digest "$image:$RELEASE_TAG")"
+          done >> "$GITHUB_OUTPUT"
+
+  verify:
+    if: github.event_name == 'pull_request'
+    needs: prepare
+    uses: atls/shared/.github/workflows/pack-image.yaml@f866133946fc40ed00635bce518b1d1fe1cb2595
+    with:
+      targets: '[{"workspace":"@fixture/extension-acceptance","imageName":"htop","pathsInclude":["**"],"pathsExclude":[]}]'
+      publish: false
+      registryURL: ghcr.io
+      registryUser: ${{ github.actor }}
+      project: atls/shared-extension-acceptance
+      builder: ${{ needs.prepare.outputs.builder }}
+      buildpack: ${{ needs.prepare.outputs.buildpack }}
+      lifecycleImage: ${{ needs.prepare.outputs.lifecycle }}
+    secrets:
+      buildEnv: BP_REQUIRE=htop
+
+  publish:
+    if: github.event_name == 'push'
+    needs: prepare
+    permissions:
+      contents: read
+      packages: write
+    uses: atls/shared/.github/workflows/pack-image.yaml@f866133946fc40ed00635bce518b1d1fe1cb2595
+    with:
+      include: '@fixture/extension-acceptance'
+      registryURL: ghcr.io
+      registryUser: ${{ github.actor }}
+      project: atls/shared-extension-acceptance
+      imageNamePrefix: run-${{ github.run_id }}-${{ github.run_attempt }}-
+      tagPolicy: revision
+      builder: ${{ needs.prepare.outputs.builder }}
+      buildpack: ${{ needs.prepare.outputs.buildpack }}
+      lifecycleImage: ${{ needs.prepare.outputs.lifecycle }}
+    secrets:
+      registryKey: ${{ secrets.GITHUB_TOKEN }}
+      buildEnv: BP_REQUIRE=htop
+
+  verify-published:
+    if: github.event_name == 'push'
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull and run the published image by digest
+        env:
+          IMAGE: ghcr.io/atls/shared-extension-acceptance/run-${{ github.run_id }}-${{ github.run_attempt }}-fixture-extension-acceptance
+          REVISION: ${{ github.sha }}
+        run: |
+          test "$(uname -m)" = x86_64
+          digest="$(docker buildx imagetools inspect "$IMAGE:$REVISION" --format '{{json .Manifest}}' | jq -er .digest)"
+          ref="$IMAGE@$digest"
+          docker pull "$ref"
+          echo "Published image: $ref"
+          docker run --rm --entrypoint htop "$ref" --version
+          test "$(docker run --rm --entrypoint id "$ref" -u)" = 1000
+          container="$(docker run --detach --publish 127.0.0.1::3000 --env PORT=3000 "$ref")"
+          trap 'docker rm --force "$container"' EXIT
+          port="$(docker port "$container" 3000/tcp)"
+          test "$(curl --fail --silent --show-error --retry 10 --retry-all-errors "http://$port")" = shared-extension-ok
