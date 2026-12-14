@@ -91,7 +91,6 @@ export const buildImage = async ({
         if (!runImage)
           throw new Error('Builder does not declare a run image for extension publication')
       }
-      // Pack builds the extender from the daemon even when publishing to a registry.
       await execute(docker, ['pull', runImage], { env: packEnvironment })
       const { stdout: manifest } = await execute(
         docker,
