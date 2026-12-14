@@ -1,0 +1,15 @@
+{
+  "node": {
+    "version": "5.9.4",
+    "amd64": {
+      "name": "node.cnb",
+      "url": "https://github.com/heroku/buildpacks-nodejs/releases/download/v5.9.4/heroku_nodejs_linux-amd64.cnb",
+      "sha256": "e5106c3a3028cacb31e09009e5569ee4bc6c9b0ba4ce0104d61f48b40430504c"
+    },
+    "arm64": {
+      "name": "node.cnb",
+      "url": "https://github.com/heroku/buildpacks-nodejs/releases/download/v5.9.4/heroku_nodejs_linux-arm64.cnb",
+      "sha256": "8f9d528569849c2878914a01aedbe44f53aed132edb314b2a52d533cbc3f60d3"
+    }
+  }
+}

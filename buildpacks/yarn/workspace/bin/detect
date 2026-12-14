@@ -1,0 +1,9 @@
+#!/bin/sh
+[ -f package.json ] && [ -f yarn.lock ] || exit 100
+cat > "${2:?Missing build plan path}" <<'PLAN'
+[[requires]]
+name = "heroku/nodejs"
+[requires.metadata]
+enabled = false
+skip_pruning = true
+PLAN

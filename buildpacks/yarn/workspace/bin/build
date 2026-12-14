@@ -1,0 +1,2 @@
+#!/bin/sh
+exec node "${CNB_BUILDPACK_DIR:?Missing buildpack directory}/src/build.ts" "${1:?Missing layers directory}"
