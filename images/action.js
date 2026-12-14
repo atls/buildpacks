@@ -17,6 +17,7 @@ const output = async (name, value) => {
 
 switch (environment.INPUT_OPERATION || 'build') {
   case 'select': {
+    if (!environment.GITHUB_OUTPUT) throw new Error('Missing GitHub Actions output path')
     const matrix = await selectImages({
       ...environment,
       BASE_SHA: environment.INPUT_BASE,

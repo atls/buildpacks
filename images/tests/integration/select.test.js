@@ -7,6 +7,8 @@ import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 
+import { selectImages } from '../../index.ts'
+
 const execute = promisify(execFile)
 const actionDirectory = fileURLToPath(new URL('../../', import.meta.url))
 const repositoryRoot = dirname(actionDirectory)
@@ -48,6 +50,14 @@ test('action selects configured targets from committed file changes', async (con
   const targets = [
     { workspace: 'api', imageName: 'api', pathsInclude: ['api/**'], pathsExclude: ['**/*.md'] },
   ]
+  assert.deepEqual(
+    await selectImages({
+      GITHUB_WORKSPACE: root,
+      BASE_SHA: base,
+      TARGETS: JSON.stringify(targets),
+    }),
+    targets
+  )
   await execute(process.execPath, [join(actionDirectory, 'action.js')], {
     cwd: root,
     env: {
@@ -219,6 +229,9 @@ test('action selects changed dependents and delegates include/exclude globs to Y
   const { stdout: base } = await git(['rev-parse', 'HEAD'])
 
   await writeFile(join(root, 'packages/core/changed.txt'), 'changed\n')
+  assert.deepEqual(await selectImages({ GITHUB_WORKSPACE: root, INCLUDE: '@demo/app' }), [
+    { workspace: '@demo/app', imageName: 'demo-app' },
+  ])
 
   const select = async ({ baseSha = base.trim(), include = '', exclude = '' } = {}) => {
     const output = join(directory, 'action-output.txt')

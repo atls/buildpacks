@@ -62,9 +62,6 @@ export const selectImages = async (environment: NodeJS.ProcessEnv = process.env)
     }
     if (environment.INCLUDE || environment.EXCLUDE)
       throw new Error('targets cannot be combined with legacy filters')
-    if (!environment.GITHUB_OUTPUT) {
-      throw new Error('Missing GitHub Actions output path')
-    }
     const targets: unknown = JSON.parse(environment.TARGETS)
     const { stdout } = await execute(
       'git',
@@ -75,8 +72,7 @@ export const selectImages = async (environment: NodeJS.ProcessEnv = process.env)
       }
     )
     const changedPaths = stdout.split('\0').filter(Boolean)
-    const selected = selectTargetsByPaths(targets, changedPaths)
-    return selected
+    return selectTargetsByPaths(targets, changedPaths)
   }
   const include = (environment.INCLUDE || '')
     .split(',')
@@ -158,16 +154,10 @@ export const selectImages = async (environment: NodeJS.ProcessEnv = process.env)
       )
     )
   )
-  const targets = resolveImageTargets({
+  return resolveImageTargets({
     workspaces,
     changedLocations,
     explicitLocations,
     manifests,
   })
-
-  if (!environment.GITHUB_OUTPUT) {
-    throw new Error('Missing GitHub Actions output path')
-  }
-
-  return targets
 }
