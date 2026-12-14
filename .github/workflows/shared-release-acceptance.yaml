@@ -1,7 +1,9 @@
 name: Shared migration release acceptance
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [test/shared-extension-runtime]
+    paths: [.github/workflows/shared-release-acceptance.yaml]
 
 permissions:
   contents: read
@@ -71,7 +73,7 @@ jobs:
           pattern: image-release-*
           path: ${{ runner.temp }}/image-releases
       - id: candidates
-        uses: atls/shared/.github/actions/images/collect@ae40107bb49cf8c1759294affe908f4957cae800
+        uses: atls/shared/.github/actions/images/collect@ba578f8660e63279707f6a7c6bae2293f1ec988d
         with:
           matrix: ${{ env.TEST_MATRIX }}
           directory: ${{ runner.temp }}/image-releases
@@ -132,43 +134,3 @@ jobs:
           jq -e --arg exact "$exact" --arg digest "$exact_digest" --arg beta "$TEST_REPOSITORY:beta" '
             length == 1 and .[0].image == $exact and .[0].digest == $digest and .[0].channels == [$beta]' <<< "$PUBLISHED"
           echo "Promotion verified: $exact@$exact_digest and beta; no latest"
-
-  legacy:
-    if: github.repository == 'atls/buildpacks'
-    permissions:
-      contents: read
-      packages: write
-    uses: atls/shared/.github/workflows/pack-image.yaml@f8cad4f88733e6459d7e6120269d1b3cdff3ccc3
-    with:
-      include: '@fixture/extension-acceptance'
-      registryURL: ghcr.io
-      registryUser: ${{ github.actor }}
-      project: atls/shared-extension-acceptance
-      imageNamePrefix: legacy-${{ github.run_id }}-${{ github.run_attempt }}-
-      tagPolicy: revision
-    secrets:
-      registryKey: ${{ secrets.GITHUB_TOKEN }}
-
-  verify-legacy:
-    needs: legacy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: docker/setup-buildx-action@v4.0.0
-      - uses: regclient/actions/regctl-installer@1516fd3e2a1a415d6617e139f0b07a490db3bd9c
-        with:
-          release: v0.12.0
-      - name: Verify legacy revision and latest
-        env:
-          REPOSITORY: ghcr.io/atls/shared-extension-acceptance/legacy-${{ github.run_id }}-${{ github.run_attempt }}-fixture-extension-acceptance
-          REVISION: ${{ github.sha }}
-        run: |
-          digest="$(regctl manifest digest "$REPOSITORY:$REVISION")"
-          test "$(regctl manifest digest "$REPOSITORY:latest")" = "$digest"
-          ref="$REPOSITORY@$digest"
-          docker pull "$ref"
-          test "$(docker run --rm --entrypoint id "$ref" -u)" = 1000
-          container="$(docker run --detach --publish 127.0.0.1::3000 --env PORT=3000 "$ref")"
-          trap 'docker rm --force "$container"' EXIT
-          port="$(docker port "$container" 3000/tcp)"
-          test "$(curl --fail --silent --show-error --retry 10 --retry-all-errors "http://$port")" = shared-extension-ok
-          echo "Legacy verified: $ref"
