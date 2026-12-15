@@ -144,6 +144,28 @@ test('workspace edits reach direct and transitive consumers, not unrelated targe
   assert.deepEqual(await select({ DEPENDENCY_GRAPH: '' }), [])
 })
 
+test('root sources affect the root image and actual workspace consumers, not shared tooling users', async (context) => {
+  const { write, commit, select, packages, render } = await createFixture(context)
+  packages.core.dependencies = [['app', 'workspace:.']]
+  await render()
+  await write('src/index.ts', 'before')
+  const base = await commit()
+  const rootTarget = { ...targets[0], imageName: 'root', workspace: 'app', pathsInclude: [] }
+  const options = { BASE_SHA: base, TARGETS: JSON.stringify([...targets, rootTarget]) }
+
+  await write('README.md', 'documentation')
+  await commit()
+  assert.deepEqual(await select(options), [])
+
+  await write('apps/worker/index.ts', 'child workspace')
+  await commit()
+  assert.deepEqual(await select(options), ['worker'])
+
+  await write('src/index.ts', 'after')
+  await commit()
+  assert.deepEqual(await select(options), ['api', 'worker', 'root'])
+})
+
 test('a removed workspace is still reached through the base revision', async (context) => {
   const { root, commit, select, packages, render } = await createFixture(context)
   const { dropdown, ...remaining } = packages
@@ -197,6 +219,8 @@ test('separate PnP data is read as JSON without running its loader', async (cont
 test('documentation exclusions are honoured and explicit global paths still select all', async (context) => {
   const { write, commit, select } = await createFixture(context)
   await write('packages/dropdown/README.md', 'documentation')
+  await write('README.md', 'root documentation')
+  await write('.github/workflows/checks.yaml', 'name: Checks')
   await commit()
   assert.deepEqual(await select(), [])
   await write('.yarnrc.yml', 'nodeLinker: pnp\n')

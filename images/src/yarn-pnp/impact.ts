@@ -9,22 +9,24 @@ const reachable = (snapshot: Snapshot, workspace: string) => {
   const root = snapshot.roots.get(workspace)
   if (!root) return undefined
 
-  const pending = [root, snapshot.projectRoot]
   const packages = new Map<string, string>()
   const locations = new Set<string>()
-  while (pending.length) {
-    const key = pending.pop()!
-    if (packages.has(key)) continue
-    const entry = snapshot.packages.get(key)
-    if (!entry) throw new Error('Unresolved package in Yarn PnP data')
+  for (const start of [root, snapshot.projectRoot]) {
+    const pending = [start]
+    while (pending.length) {
+      const key = pending.pop()!
+      if (packages.has(key)) continue
+      const entry = snapshot.packages.get(key)
+      if (!entry) throw new Error('Unresolved package in Yarn PnP data')
 
-    const resolution = snapshot.resolutions.get(entry.locator)
-    if (entry.locator && !resolution)
-      throw new Error('PnP package is missing from the Yarn lockfile')
-    packages.set(key, JSON.stringify([entry.state, resolution]))
-    const location = snapshot.locations.get(entry.locator)
-    if (location && location !== '.') locations.add(location)
-    pending.push(...entry.dependencies)
+      const resolution = snapshot.resolutions.get(entry.locator)
+      if (entry.locator && !resolution)
+        throw new Error('PnP package is missing from the Yarn lockfile')
+      packages.set(key, JSON.stringify([entry.state, resolution]))
+      const location = snapshot.locations.get(entry.locator)
+      if (location && (location !== '.' || start === root)) locations.add(location)
+      pending.push(...entry.dependencies)
+    }
   }
   return { packages, locations }
 }
@@ -39,7 +41,7 @@ const sourceChanged = (
     if (locations.has(directory)) return reachableLocations.has(directory)
     directory = posix.dirname(directory)
   }
-  return false
+  return reachableLocations.has('.')
 }
 
 export const affectedTargets = (
