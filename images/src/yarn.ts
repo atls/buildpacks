@@ -51,9 +51,12 @@ export const selectYarnWorkspaces = async (
     }
   }
   const gitConfigCount = Number(env.GIT_CONFIG_COUNT || '0')
-  env.GIT_CONFIG_COUNT = String(gitConfigCount + 1)
-  env[`GIT_CONFIG_KEY_${gitConfigCount}`] = 'diff.renames'
-  env[`GIT_CONFIG_VALUE_${gitConfigCount}`] = 'false'
+  const gitDiffOptions = ['diff.renames', 'core.quotePath']
+  env.GIT_CONFIG_COUNT = String(gitConfigCount + gitDiffOptions.length)
+  for (const [offset, key] of gitDiffOptions.entries()) {
+    env[`GIT_CONFIG_KEY_${gitConfigCount + offset}`] = key
+    env[`GIT_CONFIG_VALUE_${gitConfigCount + offset}`] = 'false'
+  }
 
   const { stdout } = await execute(
     'corepack',

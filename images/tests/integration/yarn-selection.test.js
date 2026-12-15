@@ -143,6 +143,19 @@ test('moving a file between workspaces selects consumers of both paths', async (
   )
 })
 
+test('changing a file with a Cyrillic name selects its workspace dependents', async (context) => {
+  const { write, git, commit, select, targets } = await setup(context)
+  const path = 'packages/core/\u043a\u043e\u0434.ts'
+  await write(path, 'export const value = 1')
+  const beforeChange = await commit()
+  await git('config', 'core.quotePath', 'true')
+  await write(path, 'export const value = 2')
+  await commit()
+
+  assert.deepEqual(await select(beforeChange), [targets[0]])
+  assert.equal((await git('config', '--local', '--get', 'core.quotePath')).stdout.trim(), 'true')
+})
+
 test('only explicit masks select images for shared root inputs outside the Yarn workspaces', async (context) => {
   const { write, commit, select, targets } = await setup(context)
   await write('packages/core/README.md', 'documentation')
