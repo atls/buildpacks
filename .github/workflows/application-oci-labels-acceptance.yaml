@@ -52,7 +52,7 @@ jobs:
         run: |
           docker run --detach --rm --name oci-labels-registry --publish 127.0.0.1:5000:5000 registry:3
           trap 'docker stop oci-labels-registry' EXIT
-          curl --silent --fail --retry 10 --retry-connrefused http://127.0.0.1:5000/v2/
+          curl --silent --show-error --fail --retry 5 --retry-all-errors --max-time 2 http://127.0.0.1:5000/v2/
           regctl registry set --tls disabled "$IMAGE_LABELS_REGISTRY"
           printf '%s\n' '#!/bin/sh' 'exec pack "$@" --network host' > "$IMAGE_LABELS_PACK"
           chmod 700 "$IMAGE_LABELS_PACK"
