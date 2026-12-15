@@ -1,0 +1,60 @@
+name: Application OCI labels acceptance
+
+on:
+  push:
+    branches: [test/application-oci-labels]
+    paths: [.github/workflows/application-oci-labels-acceptance.yaml]
+
+permissions:
+  contents: read
+
+jobs:
+  labels:
+    if: github.repository == 'atls/buildpacks'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            architecture: amd64
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            architecture: arm64
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: b7dc886d6fcb845c4ac65f0cfadb30d062f6a9eb
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+      - uses: buildpacks/github-actions/setup-pack@v6.1.1
+        with:
+          pack-version: 0.40.9
+      - uses: regclient/actions/regctl-installer@dd58ad94f76adb73d8ac1bf75ed25f01545d5b32
+        with:
+          release: v0.12.0
+      - name: Confirm native architecture
+        env:
+          MACHINE: ${{ matrix.machine }}
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          test "$(uname -m)" = "$MACHINE"
+          test "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')" = "linux/$ARCHITECTURE"
+      - name: Verify build and promotion with a local registry
+        env:
+          IMAGE_LABELS_REGISTRY: 127.0.0.1:5000
+          IMAGE_LABELS_PACK: ${{ runner.temp }}/pack-loopback
+          REGCTL_CONFIG: ${{ runner.temp }}/regctl.json
+        run: |
+          docker run --detach --rm --name oci-labels-registry --publish 127.0.0.1:5000:5000 registry:3
+          trap 'docker stop oci-labels-registry' EXIT
+          curl --silent --fail --retry 10 --retry-connrefused http://127.0.0.1:5000/v2/
+          regctl registry set --tls disabled "$IMAGE_LABELS_REGISTRY"
+          printf '%s\n' '#!/bin/sh' 'exec pack "$@" --network host' > "$IMAGE_LABELS_PACK"
+          chmod 700 "$IMAGE_LABELS_PACK"
+          corepack enable
+          node --test images/tests/integration/labels.test.js
