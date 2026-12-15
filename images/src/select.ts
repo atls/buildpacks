@@ -8,6 +8,7 @@ import { promisify }              from 'node:util'
 
 import { selectTargetsByPaths }   from './paths.ts'
 import { resolveImageTargets }    from './targets.ts'
+import { selectYarnWorkspaces }   from './yarn.ts'
 
 const execute = promisify(execFile)
 
@@ -51,9 +52,9 @@ const readManifest = (contents: string): WorkspaceManifest => {
 export const selectImages = async (environment: NodeJS.ProcessEnv = process.env) => {
   const root = environment.GITHUB_WORKSPACE || process.cwd()
   const base = environment.BASE_SHA
-  const graph = environment.DEPENDENCY_GRAPH
-  if (graph && (graph !== 'yarn-pnp' || !environment.TARGETS)) {
-    throw new Error('dependencyGraph supports yarn-pnp only with explicit targets')
+  const selectionMode = environment.SELECTION
+  if (selectionMode && (selectionMode !== 'yarn-workspaces' || !environment.TARGETS)) {
+    throw new Error('selection supports yarn-workspaces only with explicit targets')
   }
   if (environment.TARGETS) {
     if (
@@ -67,33 +68,17 @@ export const selectImages = async (environment: NodeJS.ProcessEnv = process.env)
     if (environment.INCLUDE || environment.EXCLUDE)
       throw new Error('targets cannot be combined with legacy filters')
     const targets: unknown = JSON.parse(environment.TARGETS)
-    const head = graph
-      ? (
-          await execute('git', ['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: root })
-        ).stdout.trim()
-      : 'HEAD'
     const { stdout } = await execute(
       'git',
-      [
-        'diff',
-        '--name-only',
-        '-z',
-        '--no-renames',
-        '--no-ext-diff',
-        '--no-textconv',
-        base,
-        head,
-        '--',
-      ],
+      ['diff', '--name-only', '-z', '--no-renames', base, 'HEAD', '--'],
       {
         cwd: root,
         encoding: 'utf8',
       }
     )
     const changedPaths = stdout.split('\0').filter(Boolean)
-    if (graph) {
-      const { selectByDependencyGraph } = await import('./yarn-pnp/select.ts')
-      return selectByDependencyGraph(targets, changedPaths, root, base, head)
+    if (selectionMode === 'yarn-workspaces') {
+      return selectYarnWorkspaces(targets, changedPaths, root, base)
     }
     return selectTargetsByPaths(targets, changedPaths)
   }

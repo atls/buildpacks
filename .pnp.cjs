@@ -326,9 +326,7 @@ const RAW_RUNTIME_STATE =
       ["workspace:images", {\
         "packageLocation": "./images/",\
         "packageDependencies": [\
-          ["@atls/images", "workspace:images"],\
-          ["@yarnpkg/parsers", "npm:3.1.0"],\
-          ["acorn", "npm:8.17.0"]\
+          ["@atls/images", "workspace:images"]\
         ],\
         "linkType": "SOFT"\
       }]\

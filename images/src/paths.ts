@@ -37,18 +37,16 @@ export const readTargets = (targets: unknown) => {
   return verified
 }
 
-export const excludesPath = ({ pathsExclude }: ImageTarget, path: string) =>
-  pathsExclude.some((pattern) => posix.matchesGlob(path, pattern))
-
-export const includesPath = (target: ImageTarget, path: string) =>
-  target.pathsInclude.some((pattern) => posix.matchesGlob(path, pattern)) &&
-  !excludesPath(target, path)
-
 export const selectTargetsByPaths = (targets: unknown, changedPaths: unknown) => {
   if (!Array.isArray(targets) || !Array.isArray(changedPaths))
     throw new TypeError('Targets and changed paths must be arrays')
   if (changedPaths.some((path: unknown) => typeof path !== 'string'))
     throw new TypeError('Changed paths must be strings')
-  return readTargets(targets).filter((target) =>
-    changedPaths.some((path: string) => includesPath(target, path)))
+
+  return readTargets(targets).filter(({ pathsInclude, pathsExclude }) =>
+    changedPaths.some(
+      (path: string) =>
+        pathsInclude.some((pattern) => posix.matchesGlob(path, pattern)) &&
+        !pathsExclude.some((pattern) => posix.matchesGlob(path, pattern))
+    ))
 }

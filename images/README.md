@@ -16,18 +16,13 @@ requires registry authentication and Docker Buildx.
 Each invocation performs one operation. Building a candidate does not promote
 release channels. The caller verifies the candidate before invoking release.
 
-## Yarn PnP Target Selection
-
-Set `dependencyGraph: yarn-pnp` with explicit targets whose workspace names
-match the Yarn 4 project. The action selects targets that match the path masks
-or depend on changed workspaces or packages. It reads both committed snapshots
-of the Yarn lockfile and PnP data without executing files from the app.
-
-Keep path masks for shared build inputs not represented by Yarn, such as
-compiler configuration, build scripts and generated schemas. The selector
-interprets changes to the root lockfile and PnP data as dependency changes;
-it falls back to selecting all eligible targets if the graph cannot be read.
-Without the opt-in, path selection is unchanged.
+With explicit targets and `selection: yarn-workspaces`, the action uses the
+project's Yarn version through Corepack to select changed workspaces and their
+dependents. The checkout needs the comparison commit and Yarn 4 configuration,
+but does not need installed application dependencies. Target path masks still
+select images for explicit shared build inputs. Exclusions common to all
+targets are added to Yarn's existing `changesetIgnorePatterns`. A target's
+own exclusions still apply to its explicit path masks.
 
 ## Prepared Projects
 
