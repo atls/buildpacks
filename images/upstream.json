@@ -1,0 +1,15 @@
+{
+  "imageLabels": {
+    "version": "4.14.9",
+    "linux/amd64": {
+      "name": "image-labels-4.14.9.cnb",
+      "url": "https://github.com/paketo-buildpacks/image-labels/releases/download/v4.14.9/image-labels-4.14.9.cnb",
+      "sha256": "ef65784f944f10d1166674c81b42d05766052d2b7a729c8ae16f4e789284977b"
+    },
+    "linux/arm64": {
+      "name": "image-labels-4.14.9-linux-arm64.cnb",
+      "url": "https://github.com/paketo-buildpacks/image-labels/releases/download/v4.14.9/image-labels-4.14.9-linux-arm64.cnb",
+      "sha256": "dadff2c08f580624f42b0d91a82c4e625291c499928a508174ed31bedc55126c"
+    }
+  }
+}

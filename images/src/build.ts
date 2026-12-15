@@ -12,8 +12,9 @@ import { join }                   from 'node:path'
 import { resolve as resolvePath } from 'node:path'
 import { promisify }              from 'node:util'
 
+import { downloadPackages }       from '../../buildpacks/index.ts'
+import upstream from '../upstream.json' with { type: 'json' }
 import { applicationLabels }      from './labels.ts'
-import { downloadImageLabels }    from './labels.ts'
 import { checkDigest }            from './references.ts'
 import { checkRepository }        from './references.ts'
 import { registry }               from './registry.ts'
@@ -138,7 +139,16 @@ export const buildImage = async ({
           env: packEnvironment,
         }
       )
-      const labelsPackage = await downloadImageLabels(temporaryDirectory, stdout.trim())
+      const platform = stdout.trim()
+      if (platform !== 'linux/amd64' && platform !== 'linux/arm64') {
+        throw new Error('Application image labels require Linux AMD64 or ARM64')
+      }
+      const {
+        files: [labelsPackage],
+      } = await downloadPackages({
+        directory: temporaryDirectory,
+        packages: [upstream.imageLabels[platform]],
+      })
       args.push('--buildpack', labelsPackage, '--env', `BP_IMAGE_LABELS=${labels}`)
     }
     args.push('--path', path, '--trust-builder')
