@@ -12,6 +12,8 @@ import { join }                   from 'node:path'
 import { resolve as resolvePath } from 'node:path'
 import { promisify }              from 'node:util'
 
+import { applicationLabels }      from './labels.ts'
+import { downloadImageLabels }    from './labels.ts'
 import { checkDigest }            from './references.ts'
 import { checkRepository }        from './references.ts'
 import { registry }               from './registry.ts'
@@ -30,6 +32,8 @@ export const buildImage = async ({
   trustExtraBuildpacks = false,
   publish = true,
   buildEnv = '',
+  source,
+  revision,
   repository,
   releaseType,
   releaseVersion,
@@ -53,6 +57,8 @@ export const buildImage = async ({
     throw new Error('A local build cannot accept publication inputs')
   }
   const release = releaseType ? releasePlan(releaseType, releaseVersion || '', stableLatest) : null
+  const labels = applicationLabels(source, revision, release?.version)
+  if (labels && projectPath) throw new Error('Application image labels require a Yarn build')
   if (release) {
     checkRepository(repository)
     if (image || latestImage) throw new Error('Release mode cannot accept legacy image tags')
@@ -70,6 +76,10 @@ export const buildImage = async ({
     const packEnvironment = { ...environment }
     delete packEnvironment.BUILD_ENV
     delete packEnvironment.INPUT_BUILDENV
+
+    if (buildEnv || labels) {
+      temporaryDirectory = await mkdtemp(join(temporaryRoot, 'atls-pack-build-'))
+    }
 
     const requirement = buildEnv
       .split('\n')
@@ -120,6 +130,17 @@ export const buildImage = async ({
 
     const args = ['build', image, '--builder', builder]
     if (!projectPath && buildpack) args.push('--buildpack', buildpack)
+    if (labels && temporaryDirectory) {
+      const { stdout } = await execute(
+        docker,
+        ['version', '--format', '{{.Server.Os}}/{{.Server.Arch}}'],
+        {
+          env: packEnvironment,
+        }
+      )
+      const labelsPackage = await downloadImageLabels(temporaryDirectory, stdout.trim())
+      args.push('--buildpack', labelsPackage, '--env', `BP_IMAGE_LABELS=${labels}`)
+    }
     args.push('--path', path, '--trust-builder')
     if (trustExtraBuildpacks) args.push('--trust-extra-buildpacks')
     if (runImage) args.push('--run-image', runImage)
@@ -128,8 +149,7 @@ export const buildImage = async ({
     if (publish) args.push('--publish')
     if (publish && !release && latestImage) args.push('--tag', latestImage)
 
-    if (buildEnv) {
-      temporaryDirectory = await mkdtemp(join(temporaryRoot, 'atls-pack-build-'))
+    if (buildEnv && temporaryDirectory) {
       const environmentFile = join(temporaryDirectory, 'env')
       await writeFile(environmentFile, buildEnv.endsWith('\n') ? buildEnv : `${buildEnv}\n`, {
         mode: 0o600,
@@ -195,6 +215,8 @@ export const runBuildAction = async (environment = process.env, options = {}) =>
     trustExtraBuildpacks: environment.INPUT_TRUSTEXTRABUILDPACKS === 'true',
     publish: environment.INPUT_PUBLISH !== 'false',
     buildEnv: environment.INPUT_BUILDENV,
+    source: environment.INPUT_SOURCE,
+    revision: environment.INPUT_REVISION,
     repository: environment.INPUT_REPOSITORY,
     releaseType: environment.INPUT_RELEASETYPE,
     releaseVersion: environment.INPUT_RELEASEVERSION,

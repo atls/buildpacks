@@ -24,6 +24,18 @@ select images for explicit shared build inputs. Exclusions common to all
 targets are added to Yarn's existing `changesetIgnorePatterns`. A target's
 own exclusions still apply to its explicit path masks.
 
+## Yarn Application Metadata
+
+Pass source and revision together to label a Yarn application image with its
+HTTPS repository URL and full Git commit SHA. A release candidate uses
+releaseVersion as the application version. Local and ordinary builds without a
+release version leave the version label empty rather than inheriting it from the
+run image.
+
+These inputs reserve BP_IMAGE_LABELS for application identity in that build.
+Calls without source and revision keep their existing behavior. Prepared
+projects continue to own their buildpack group and labels in project.toml.
+
 ## Prepared Projects
 
 Pass the directory containing project.toml. Pack keeps its native buildpack
