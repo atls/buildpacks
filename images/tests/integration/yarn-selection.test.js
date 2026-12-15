@@ -68,20 +68,22 @@ const setup = async (context) => {
     '{"name":"@demo/api","dependencies":{"@demo/bridge":"workspace:*"}}'
   )
   await write('packages/site/package.json', '{"name":"@demo/site"}')
+  await write('packages/worker/package.json', '{"name":"@demo/worker"}')
   await git('init', '-b', 'master')
   const base = await commit()
-  const targets = ['api', 'site'].map((name) => ({
+  const targets = ['api', 'site', 'worker'].map((name) => ({
     workspace: `@demo/${name}`,
     imageName: name,
     pathsInclude: [`packages/${name}/src/**`, 'build.config.js'],
     pathsExclude: ['**/*.md', 'yarn.lock', '.pnp.*'],
   }))
-  const select = async (comparison = base) => {
+  const select = async (comparison = base, gitConfig = {}) => {
     await writeFile(output, '')
     await execute(process.execPath, [action], {
       cwd: root,
       env: {
         ...env,
+        ...gitConfig,
         GITHUB_WORKSPACE: root,
         GITHUB_OUTPUT: output,
         INPUT_OPERATION: 'select',
@@ -92,7 +94,7 @@ const setup = async (context) => {
     })
     return JSON.parse((await readFile(output, 'utf8')).slice('matrix='.length))
   }
-  return { write, commit, select, targets, root }
+  return { write, git, commit, select, targets, root }
 }
 
 test('matches native Yarn dependents alongside generated files, without installing', async (context) => {
@@ -119,6 +121,27 @@ for (const path of ['yarn.lock', '.pnp.loader.mjs', 'packages/site/README.md']) 
     assert.deepEqual(await select(), [])
   })
 }
+
+test('moving a file between workspaces selects consumers of both paths', async (context) => {
+  const { write, git, commit, select, targets } = await setup(context)
+  const file = 'sourc\u00e9.ts'
+  await write(`packages/core/${file}`, 'export {}')
+  const beforeMove = await commit()
+  await git('config', 'diff.renames', 'true')
+  await git('mv', `packages/core/${file}`, `packages/site/${file}`)
+  await commit()
+
+  assert.deepEqual(
+    await select(beforeMove, {
+      GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_0: 'core.quotePath',
+      GIT_CONFIG_VALUE_0: 'false',
+      GIT_CONFIG_KEY_1: 'diff.renames',
+      GIT_CONFIG_VALUE_1: 'true',
+    }),
+    targets.slice(0, 2)
+  )
+})
 
 test('only explicit masks select images for shared root inputs outside the Yarn workspaces', async (context) => {
   const { write, commit, select, targets } = await setup(context)

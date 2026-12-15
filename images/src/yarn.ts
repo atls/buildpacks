@@ -50,6 +50,11 @@ export const selectYarnWorkspaces = async (
         .join(',')
     }
   }
+  const gitConfigCount = Number(env.GIT_CONFIG_COUNT || '0')
+  env.GIT_CONFIG_COUNT = String(gitConfigCount + 1)
+  env[`GIT_CONFIG_KEY_${gitConfigCount}`] = 'diff.renames'
+  env[`GIT_CONFIG_VALUE_${gitConfigCount}`] = 'false'
+
   const { stdout } = await execute(
     'corepack',
     ['yarn', 'workspaces', 'list', `--since=${base}`, '--recursive', '--json'],
