@@ -74,6 +74,12 @@ inputs:
   buildEnv:
     description: Optional newline-separated build-time environment
     required: false
+  source:
+    description: HTTPS repository URL of the application in a Yarn build
+    required: false
+  revision:
+    description: Full Git SHA of the application in a Yarn build
+    required: false
 outputs:
   matrix:
     description: Selected image targets
@@ -130,3 +136,5 @@ runs:
         INPUT_BUILDER: ${{ inputs.builder }}
         INPUT_BUILDPACK: ${{ inputs.buildpack }}
         INPUT_BUILDENV: ${{ inputs.buildEnv }}
+        INPUT_SOURCE: ${{ inputs.source }}
+        INPUT_REVISION: ${{ inputs.revision }}

@@ -128,6 +128,41 @@ test('a legacy call missing its second tag fails before invoking Pack', async (c
   await assert.rejects(access(log), { code: 'ENOENT' })
 })
 
+test('invalid Yarn application identity is rejected before invoking Pack', async (context) => {
+  const { options, log } = await createPublisher(context)
+  const source = 'https://github.com/example/app'
+  const revision = 'a'.repeat(40)
+  await assert.rejects(buildImage({ ...options, source }), /full Git SHA/)
+  await assert.rejects(buildImage({ ...options, revision }), /HTTPS URL/)
+  await assert.rejects(buildImage({ ...options, source, revision: 'abcdef1' }), /full Git SHA/)
+  await assert.rejects(
+    buildImage({ ...options, source: 'https://app.example/app\nother=value', revision }),
+    /HTTPS URL/
+  )
+  await assert.rejects(
+    buildImage({ ...options, source: 'https://user:pass@app.example/app', revision }),
+    /HTTPS URL/
+  )
+  await assert.rejects(access(log), { code: 'ENOENT' })
+})
+
+test('application identity does not override a prepared buildpack group', async (context) => {
+  const { options, log } = await createPublisher(context)
+  await writeFile(join(options.path, 'project.toml'), '[_]\nschema-version = "0.2"\n')
+  await assert.rejects(
+    buildImage({
+      ...options,
+      workspace: undefined,
+      buildpack: undefined,
+      projectPath: '.',
+      source: 'https://github.com/example/app',
+      revision: 'a'.repeat(40),
+    }),
+    /Application image labels require a Yarn build/
+  )
+  await assert.rejects(access(log), { code: 'ENOENT' })
+})
+
 test('release mode builds only a candidate and returns its registry digest', async (context) => {
   const { options, readInvocation } = await createPublisher(context)
   const digest = `sha256:${'a'.repeat(64)}`

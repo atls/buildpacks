@@ -46,6 +46,8 @@ export interface BuildOptions {
   trustExtraBuildpacks?: boolean
   publish?: boolean
   buildEnv?: string
+  source?: string
+  revision?: string
   repository?: string
   releaseType?: string
   releaseVersion?: string
