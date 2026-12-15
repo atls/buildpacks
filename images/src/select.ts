@@ -51,6 +51,10 @@ const readManifest = (contents: string): WorkspaceManifest => {
 export const selectImages = async (environment: NodeJS.ProcessEnv = process.env) => {
   const root = environment.GITHUB_WORKSPACE || process.cwd()
   const base = environment.BASE_SHA
+  const graph = environment.DEPENDENCY_GRAPH
+  if (graph && (graph !== 'yarn-pnp' || !environment.TARGETS)) {
+    throw new Error('dependencyGraph supports yarn-pnp only with explicit targets')
+  }
   if (environment.TARGETS) {
     if (
       !base ||
@@ -63,15 +67,34 @@ export const selectImages = async (environment: NodeJS.ProcessEnv = process.env)
     if (environment.INCLUDE || environment.EXCLUDE)
       throw new Error('targets cannot be combined with legacy filters')
     const targets: unknown = JSON.parse(environment.TARGETS)
+    const head = graph
+      ? (
+          await execute('git', ['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: root })
+        ).stdout.trim()
+      : 'HEAD'
     const { stdout } = await execute(
       'git',
-      ['diff', '--name-only', '-z', '--no-renames', base, 'HEAD', '--'],
+      [
+        'diff',
+        '--name-only',
+        '-z',
+        '--no-renames',
+        '--no-ext-diff',
+        '--no-textconv',
+        base,
+        head,
+        '--',
+      ],
       {
         cwd: root,
         encoding: 'utf8',
       }
     )
     const changedPaths = stdout.split('\0').filter(Boolean)
+    if (graph) {
+      const { selectByDependencyGraph } = await import('./yarn-pnp/select.ts')
+      return selectByDependencyGraph(targets, changedPaths, root, base, head)
+    }
     return selectTargetsByPaths(targets, changedPaths)
   }
   const include = (environment.INCLUDE || '')

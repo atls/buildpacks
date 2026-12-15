@@ -17,6 +17,9 @@ inputs:
   targets:
     description: JSON image targets with pathsInclude and pathsExclude
     required: false
+  dependencyGraph:
+    description: Optional yarn-pnp dependency selection for explicit targets
+    required: false
   directory:
     description: Destination for pinned CNB packages
     required: false
@@ -102,13 +105,27 @@ runs:
         release: v0.12.0
     - id: images
       shell: bash
-      run: node "$GITHUB_ACTION_PATH/action.js"
+      run: |
+        if [[ "$INPUT_OPERATION" == select && "$INPUT_DEPENDENCYGRAPH" == yarn-pnp && -n "$INPUT_TARGETS" && -z "$INPUT_INCLUDE" && -z "$INPUT_EXCLUDE" ]]; then
+          cd "$GITHUB_ACTION_PATH/.."
+          yarn_global="$(mktemp -d "$RUNNER_TEMP/buildpacks-selector.XXXXXX")"
+          export YARN_GLOBAL_FOLDER="$yarn_global" YARN_ENABLE_SCRIPTS=false YARN_CHECKSUM_BEHAVIOR=throw
+          export YARN_ENABLE_CONSTRAINTS_CHECKS=false YARN_NODE_LINKER=node-modules
+          unset NODE_OPTIONS NODE_PATH
+          lock="$(git hash-object yarn.lock)"
+          node .yarn/releases/yarn.js workspaces focus @atls/images --production
+          test "$lock" = "$(git hash-object yarn.lock)"
+          node "$GITHUB_ACTION_PATH/action.js"
+        else
+          node "$GITHUB_ACTION_PATH/action.js"
+        fi
       env:
         INPUT_OPERATION: ${{ inputs.operation }}
         INPUT_BASE: ${{ inputs.base }}
         INPUT_INCLUDE: ${{ inputs.include }}
         INPUT_EXCLUDE: ${{ inputs.exclude }}
         INPUT_TARGETS: ${{ inputs.targets }}
+        INPUT_DEPENDENCYGRAPH: ${{ inputs.dependencyGraph }}
         INPUT_DIRECTORY: ${{ inputs.directory }}
         INPUT_PACKAGES: ${{ inputs.packages }}
         INPUT_RELEASES: ${{ inputs.releases }}

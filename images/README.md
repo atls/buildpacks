@@ -16,6 +16,19 @@ requires registry authentication and Docker Buildx.
 Each invocation performs one operation. Building a candidate does not promote
 release channels. The caller verifies the candidate before invoking release.
 
+## Yarn PnP Target Selection
+
+Set `dependencyGraph: yarn-pnp` with explicit targets whose workspace names
+match the Yarn 4 project. The action selects targets that match the path masks
+or depend on changed workspaces or packages. It reads both committed snapshots
+of the Yarn lockfile and PnP data without executing files from the app.
+
+Keep path masks for shared build inputs not represented by Yarn, such as
+compiler configuration, build scripts and generated schemas. The selector
+interprets changes to the root lockfile and PnP data as dependency changes;
+it falls back to selecting all eligible targets if the graph cannot be read.
+Without the opt-in, path selection is unchanged.
+
 ## Prepared Projects
 
 Pass the directory containing project.toml. Pack keeps its native buildpack

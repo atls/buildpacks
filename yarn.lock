@@ -243,6 +243,9 @@ __metadata:
 "@atls/images@workspace:images":
   version: 0.0.0-use.local
   resolution: "@atls/images@workspace:images"
+  dependencies:
+    "@yarnpkg/parsers": "npm:3.1.0"
+    acorn: "npm:8.17.0"
   bin:
     atls-pack-test-fixture: ./tests/mocks/pack.js
   languageName: unknown
@@ -2166,7 +2169,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@yarnpkg/parsers@npm:^3.0.3, @yarnpkg/parsers@npm:^3.1.0":
+"@yarnpkg/parsers@npm:3.1.0, @yarnpkg/parsers@npm:^3.0.3, @yarnpkg/parsers@npm:^3.1.0":
   version: 3.1.0
   resolution: "@yarnpkg/parsers@npm:3.1.0"
   dependencies:
@@ -2648,7 +2651,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"acorn@npm:^8.15.0":
+"acorn@npm:8.17.0, acorn@npm:^8.15.0":
   version: 8.17.0
   resolution: "acorn@npm:8.17.0"
   bin:
