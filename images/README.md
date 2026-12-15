@@ -16,6 +16,14 @@ requires registry authentication and Docker Buildx.
 Each invocation performs one operation. Building a candidate does not promote
 release channels. The caller verifies the candidate before invoking release.
 
+With explicit targets and `selection: yarn-workspaces`, the action uses the
+project's Yarn version through Corepack to select changed workspaces and their
+dependents. The checkout needs the comparison commit and Yarn 4 configuration,
+but does not need installed application dependencies. Target path masks still
+select images for explicit shared build inputs. Exclusions common to all
+targets are added to Yarn's existing `changesetIgnorePatterns`. A target's
+own exclusions still apply to its explicit path masks.
+
 ## Prepared Projects
 
 Pass the directory containing project.toml. Pack keeps its native buildpack

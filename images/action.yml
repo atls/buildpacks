@@ -17,6 +17,9 @@ inputs:
   targets:
     description: JSON image targets with pathsInclude and pathsExclude
     required: false
+  selection:
+    description: Optional yarn-workspaces mode for explicit targets
+    required: false
   directory:
     description: Destination for pinned CNB packages
     required: false
@@ -109,6 +112,7 @@ runs:
         INPUT_INCLUDE: ${{ inputs.include }}
         INPUT_EXCLUDE: ${{ inputs.exclude }}
         INPUT_TARGETS: ${{ inputs.targets }}
+        INPUT_SELECTION: ${{ inputs.selection }}
         INPUT_DIRECTORY: ${{ inputs.directory }}
         INPUT_PACKAGES: ${{ inputs.packages }}
         INPUT_RELEASES: ${{ inputs.releases }}

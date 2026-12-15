@@ -24,6 +24,7 @@ switch (environment.INPUT_OPERATION || 'build') {
       TARGETS: environment.INPUT_TARGETS,
       INCLUDE: environment.INPUT_INCLUDE,
       EXCLUDE: environment.INPUT_EXCLUDE,
+      SELECTION: environment.INPUT_SELECTION,
     })
     await output('matrix', matrix)
     break

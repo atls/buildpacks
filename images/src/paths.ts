@@ -23,12 +23,8 @@ function assertTarget(target: unknown): asserts target is ImageTarget {
   }
 }
 
-export const selectTargetsByPaths = (targets: unknown, changedPaths: unknown) => {
-  if (!Array.isArray(targets) || !Array.isArray(changedPaths))
-    throw new TypeError('Targets and changed paths must be arrays')
-  if (changedPaths.some((path: unknown) => typeof path !== 'string'))
-    throw new TypeError('Changed paths must be strings')
-
+export const readTargets = (targets: unknown) => {
+  if (!Array.isArray(targets)) throw new TypeError('Targets must be an array')
   const imageNames = new Set<string>()
   const verified: Array<ImageTarget> = []
   for (const target of targets) {
@@ -38,7 +34,16 @@ export const selectTargetsByPaths = (targets: unknown, changedPaths: unknown) =>
     verified.push(target)
   }
 
-  return verified.filter(({ pathsInclude, pathsExclude }) =>
+  return verified
+}
+
+export const selectTargetsByPaths = (targets: unknown, changedPaths: unknown) => {
+  if (!Array.isArray(targets) || !Array.isArray(changedPaths))
+    throw new TypeError('Targets and changed paths must be arrays')
+  if (changedPaths.some((path: unknown) => typeof path !== 'string'))
+    throw new TypeError('Changed paths must be strings')
+
+  return readTargets(targets).filter(({ pathsInclude, pathsExclude }) =>
     changedPaths.some(
       (path: string) =>
         pathsInclude.some((pattern) => posix.matchesGlob(path, pattern)) &&

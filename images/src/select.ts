@@ -8,6 +8,7 @@ import { promisify }              from 'node:util'
 
 import { selectTargetsByPaths }   from './paths.ts'
 import { resolveImageTargets }    from './targets.ts'
+import { selectYarnWorkspaces }   from './yarn.ts'
 
 const execute = promisify(execFile)
 
@@ -51,6 +52,10 @@ const readManifest = (contents: string): WorkspaceManifest => {
 export const selectImages = async (environment: NodeJS.ProcessEnv = process.env) => {
   const root = environment.GITHUB_WORKSPACE || process.cwd()
   const base = environment.BASE_SHA
+  const selectionMode = environment.SELECTION
+  if (selectionMode && (selectionMode !== 'yarn-workspaces' || !environment.TARGETS)) {
+    throw new Error('selection supports yarn-workspaces only with explicit targets')
+  }
   if (environment.TARGETS) {
     if (
       !base ||
@@ -72,6 +77,9 @@ export const selectImages = async (environment: NodeJS.ProcessEnv = process.env)
       }
     )
     const changedPaths = stdout.split('\0').filter(Boolean)
+    if (selectionMode === 'yarn-workspaces') {
+      return selectYarnWorkspaces(targets, changedPaths, root, base)
+    }
     return selectTargetsByPaths(targets, changedPaths)
   }
   const include = (environment.INCLUDE || '')
