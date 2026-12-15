@@ -32,20 +32,14 @@ export const selectByDependencyGraph = async (
     return target
   })
   const source = changedPaths.filter((path) => !resolutionFiles.has(path))
-  const explicit = targets.filter((target) => source.some((path) => includesPath(target, path)))
+  const explicit = targets.filter((target) =>
+    source.some((path) =>
+      path === '.pnp.loader.mjs' ? !excludesPath(target, path) : includesPath(target, path)))
   const remaining = targets.filter(
     (target) =>
       !explicit.includes(target) && changedPaths.some((path) => !excludesPath(target, path))
   )
   if (!remaining.length) return explicit
-  if (changedPaths.includes('.pnp.loader.mjs')) {
-    const global = new Set([
-      ...explicit,
-      ...remaining.filter((target) => !excludesPath(target, '.pnp.loader.mjs')),
-    ])
-    return targets.filter((target) => global.has(target))
-  }
-
   let affected
   try {
     const [base, head] = await Promise.all([

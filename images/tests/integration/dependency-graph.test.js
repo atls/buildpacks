@@ -204,6 +204,22 @@ test('documentation exclusions are honoured and explicit global paths still sele
   assert.deepEqual(await select(), ['api', 'web', 'worker'])
 })
 
+test('excluding a changed PnP loader does not hide a transitive workspace change', async (context) => {
+  const { write, commit, select } = await createFixture(context)
+  const mixedTargets = targets.map((target) =>
+    target.imageName === 'api' || target.imageName === 'worker'
+      ? { ...target, pathsExclude: [...target.pathsExclude, '.pnp.loader.mjs'] }
+      : target
+  )
+  const options = { TARGETS: JSON.stringify(mixedTargets) }
+  await write('.pnp.loader.mjs', 'export {}')
+  await commit()
+  assert.deepEqual(await select(options), ['web'])
+  await write('packages/dropdown/index.ts', 'after')
+  await commit()
+  assert.deepEqual(await select(options), ['api', 'web'])
+})
+
 test('unsupported PnP data selects conservatively without executing consumer code', async (context) => {
   const { write, commit, select } = await createFixture(context)
   await write(
