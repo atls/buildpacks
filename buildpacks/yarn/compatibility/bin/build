@@ -34,4 +34,32 @@ original="${runtime%.*}.atls-runtime.${extension}"
 [ ! -e "${original}" ] || { echo "Yarn compatibility path already exists" >&2; exit 1; }
 cp -- "${runtime}" "${original}" || exit 1
 target="$(jq -nc --arg path "./${original##*/}" '$path')" || exit 1
-printf 'process.env.YARN_IGNORE_PATH = "1";\nimport(%s).catch(error => { console.error(error); process.exitCode = 1; });\n' "${target}" > "${runtime}"
+declared_version="$(jq -r '.packageManager // "" | split("+")[0] | select(test("^yarn@([2-9]|[1-9][0-9]+)\\.[0-9]+\\.[0-9]+$")) | ltrimstr("yarn@")' package.json)" || exit 1
+version="$(jq -nc --arg version "${declared_version}" '$version')" || exit 1
+vendored="$(jq -nc --arg path "${original}" '$path')" || exit 1
+
+# Heroku selects Classic or Berry from --version. ATLS remote Yarn reports its
+# own release identifier there, so use the project's declared Berry version
+# only when the vendored runtime identifies itself as the ATLS fork.
+{
+  printf 'const target = %s;\nconst vendored = %s;\nconst declaredVersion = %s;\n' "${target}" "${vendored}" "${version}"
+  cat <<'JS'
+process.env.YARN_IGNORE_PATH = '1';
+const start = async () => {
+  if (declaredVersion && process.argv.length === 3 && process.argv[2] === '--version') {
+    const { spawnSync } = await import('node:child_process');
+    const result = spawnSync(process.execPath, [vendored, '--version'], { encoding: 'utf8' });
+    if (result.error) throw result.error;
+    const version = result.stdout.trim();
+    process.stdout.write(
+      result.status === 0 && /^1\.\d+\.\d+-atls$/.test(version) ? declaredVersion + '\n' : result.stdout
+    );
+    process.stderr.write(result.stderr);
+    process.exitCode = result.status ?? 1;
+    return;
+  }
+  await import(target);
+};
+start().catch(error => { console.error(error); process.exitCode = 1; });
+JS
+} > "${runtime}"
