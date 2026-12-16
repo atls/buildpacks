@@ -271,6 +271,7 @@ jobs:
       packages: write
     outputs:
       image: ${{ steps.publish.outputs.image }}
+      digest: ${{ steps.publish.outputs.digest }}
     env:
       RELEASE_VERSION: ${{ needs.validate-release.outputs.release_version }}
       IMAGE: ${{ needs.validate-release.outputs.image_prefix }}/buildpack-yarn-workspace:${{ needs.validate-release.outputs.release_version }}
@@ -313,13 +314,15 @@ jobs:
           LAYOUT: ${{ steps.package.outputs.layout }}
           EXPECTED_PLATFORMS: ${{ needs.validate-release.outputs.platforms_json }}
         run: |
+          digest="$(regctl manifest digest "${LAYOUT}")"
           regctl image copy "${LAYOUT}" "${IMAGE}"
-          test "$(regctl manifest digest "${IMAGE}")" = "$(regctl manifest digest "${LAYOUT}")"
+          test "$(regctl manifest digest "${IMAGE}")" = "$digest"
           manifest="$(regctl manifest get "${IMAGE}" --format raw-body)"
           jq -e --argjson expected "${EXPECTED_PLATFORMS}" '
             ([.manifests[].platform | "\(.os)/\(.architecture)"] | sort) == ($expected | sort)
           ' <<< "${manifest}" > /dev/null
           echo "image=${IMAGE}" >> "${GITHUB_OUTPUT}"
+          echo "digest=$digest" >> "${GITHUB_OUTPUT}"
 
   verify-stack-manifests:
     name: Verify stack manifests Node ${{ matrix.node_line.node_major }}
@@ -630,3 +633,70 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.validate-release.outputs.release_version }}
         run: yarn semantic-release
+
+  publish-latest:
+    name: Promote the verified Buildpacks release
+    needs:
+      - validate-release
+      - publish-buildpack-group
+      - complete-release
+    if: needs.complete-release.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Checkout the released revision
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Verify the release and rolling branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: buildpack-root-${{ needs.validate-release.outputs.release_version }}
+        run: |
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$RELEASE_TAG"
+          test -z "$(git ls-remote --tags origin refs/tags/latest)"
+          if git show-ref --verify --quiet refs/remotes/origin/latest; then
+            git merge-base --is-ancestor refs/remotes/origin/latest "$GITHUB_SHA"
+          fi
+
+      - name: Setup regctl
+        uses: regclient/actions/regctl-installer@1516fd3e2a1a415d6617e139f0b07a490db3bd9c
+        with:
+          release: v0.12.0
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4.6.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote the Yarn and Node builder images
+        env:
+          IMAGE_PREFIX: ${{ needs.validate-release.outputs.image_prefix }}
+          YARN_DIGEST: ${{ needs.publish-buildpack-group.outputs.digest }}
+          NODE_LINES: ${{ needs.validate-release.outputs.node_lines }}
+        run: |
+          promote() {
+            local repository="$1" digest="$2" tag="$3"
+            regctl image copy "$repository@$digest" "$repository:$tag"
+            test "$(regctl manifest digest "$repository:$tag")" = "$digest"
+          }
+
+          promote "$IMAGE_PREFIX/buildpack-yarn-workspace" "$YARN_DIGEST" latest
+          node_lines="$(jq -er '.[] | [.node_major, .release_tag] | @tsv' <<< "$NODE_LINES")"
+          repo="$IMAGE_PREFIX/builder-base"
+          while IFS=$'	' read -r node_major release_tag; do
+            digest="$(regctl manifest digest "$repo:$release_tag")"
+            promote "$repo" "$digest" "$node_major-latest"
+          done <<< "$node_lines"
+
+      - name: Promote the Action branch
+        run: |
+          git push origin "$GITHUB_SHA:refs/heads/latest"
+          test "$(git ls-remote --exit-code --heads origin refs/heads/latest | cut -f1)" = "$GITHUB_SHA"
