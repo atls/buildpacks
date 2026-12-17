@@ -30,6 +30,7 @@ export const buildImage = async ({
   buildpack,
   projectPath,
   runImage,
+  dockerHost,
   trustExtraBuildpacks = false,
   publish = true,
   buildEnv = '',
@@ -57,6 +58,9 @@ export const buildImage = async ({
   if (!publish && (releaseType || releaseVersion || repository || stableLatest || latestImage)) {
     throw new Error('A local build cannot accept publication inputs')
   }
+  if (dockerHost && (publish || !/^unix:\/\/\/[^\r\n\0]+$/.test(dockerHost))) {
+    throw new Error('dockerHost requires a Unix socket endpoint and a local build')
+  }
   const release = releaseType ? releasePlan(releaseType, releaseVersion || '', stableLatest) : null
   const labels = applicationLabels(source, revision, release?.version)
   if (labels && projectPath) throw new Error('Application image labels require a Yarn build')
@@ -77,6 +81,10 @@ export const buildImage = async ({
     const packEnvironment = { ...environment }
     delete packEnvironment.BUILD_ENV
     delete packEnvironment.INPUT_BUILDENV
+    if (dockerHost) {
+      packEnvironment.DOCKER_HOST = dockerHost
+      delete packEnvironment.DOCKER_CONTEXT
+    }
 
     if (buildEnv || labels) {
       temporaryDirectory = await mkdtemp(join(temporaryRoot, 'atls-pack-build-'))
@@ -154,6 +162,7 @@ export const buildImage = async ({
     args.push('--path', path, '--trust-builder')
     if (trustExtraBuildpacks) args.push('--trust-extra-buildpacks')
     if (runImage) args.push('--run-image', runImage)
+    if (dockerHost) args.push('--docker-host', dockerHost)
     if (workspace) args.push('--env', `WORKSPACE=${workspace}`)
     if (!projectPath) args.push('--env', 'SKILLS_NPM_TOKEN')
     if (publish) args.push('--publish')
@@ -222,6 +231,7 @@ export const runBuildAction = async (environment = process.env, options = {}) =>
     buildpack: environment.INPUT_BUILDPACK,
     projectPath: environment.INPUT_PATH,
     runImage: environment.INPUT_RUNIMAGE,
+    dockerHost: environment.INPUT_DOCKERHOST,
     trustExtraBuildpacks: environment.INPUT_TRUSTEXTRABUILDPACKS === 'true',
     publish: environment.INPUT_PUBLISH !== 'false',
     buildEnv: environment.INPUT_BUILDENV,

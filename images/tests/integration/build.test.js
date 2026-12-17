@@ -247,9 +247,51 @@ test('a prepared project keeps its native group and run image during a local bui
   assert.equal(args.includes('--env'), false)
   assert.equal(args.includes('--publish'), false)
   assert.equal(args.includes('--tag'), false)
+  assert.equal(args.includes('--docker-host'), false)
   assert.ok(args.includes('--trust-builder'))
   assert.ok(args.includes('--trust-extra-buildpacks'))
   assert.equal(contents, 'BUILD_SETTING=from-action\n')
+})
+
+test('a local build uses the same explicit Docker socket for Pack and the lifecycle', async (context) => {
+  const { options, readInvocation } = await createPublisher(context)
+  const dockerHost = 'unix:///tmp/other-docker.sock'
+  await runBuildAction(
+    {
+      ...options.environment,
+      DOCKER_HOST: 'unix:///var/run/docker.sock',
+      DOCKER_CONTEXT: 'unrelated',
+      INPUT_IMAGE: options.image,
+      INPUT_WORKSPACE: options.workspace,
+      INPUT_BUILDER: options.builder,
+      INPUT_BUILDPACK: options.buildpack,
+      INPUT_PUBLISH: 'false',
+      INPUT_DOCKERHOST: dockerHost,
+    },
+    { pack: options.pack, path: options.path, temporaryRoot: options.temporaryRoot }
+  )
+  const invocation = await readInvocation()
+  assert.equal(invocation.dockerHost, dockerHost)
+  assert.equal(invocation.dockerContext, undefined)
+  assert.equal(invocation.args[invocation.args.indexOf('--docker-host') + 1], dockerHost)
+})
+
+test('an explicit Docker endpoint rejects registry publication and non-Unix endpoints', async (context) => {
+  const { options, log } = await createPublisher(context)
+  await assert.rejects(
+    buildImage({ ...options, dockerHost: 'unix:///tmp/other-docker.sock' }),
+    /dockerHost requires a Unix socket endpoint and a local build/
+  )
+  await assert.rejects(
+    buildImage({
+      ...options,
+      latestImage: undefined,
+      publish: false,
+      dockerHost: 'tcp://localhost:2375',
+    }),
+    /dockerHost requires a Unix socket endpoint and a local build/
+  )
+  await assert.rejects(access(log), { code: 'ENOENT' })
 })
 
 test('a prepared project publishes a candidate through the existing release contract', async (context) => {

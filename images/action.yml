@@ -57,6 +57,9 @@ inputs:
   runImage:
     description: Run image reference, optionally pinned by digest
     required: false
+  dockerHost:
+    description: Unix socket endpoint for both Pack and lifecycle in a local build
+    required: false
   trustExtraBuildpacks:
     description: Explicitly trust additional buildpacks to use the builder lifecycle
     required: false
@@ -131,6 +134,7 @@ runs:
         INPUT_WORKSPACE: ${{ inputs.workspace }}
         INPUT_PATH: ${{ inputs.path }}
         INPUT_RUNIMAGE: ${{ inputs.runImage }}
+        INPUT_DOCKERHOST: ${{ inputs.dockerHost }}
         INPUT_TRUSTEXTRABUILDPACKS: ${{ inputs.trustExtraBuildpacks }}
         INPUT_PUBLISH: ${{ inputs.publish }}
         INPUT_BUILDER: ${{ inputs.builder }}

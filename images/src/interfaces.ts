@@ -43,6 +43,7 @@ export interface BuildOptions {
   buildpack?: string
   projectPath?: string
   runImage?: string
+  dockerHost?: string
   trustExtraBuildpacks?: boolean
   publish?: boolean
   buildEnv?: string
