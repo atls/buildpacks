@@ -1,0 +1,77 @@
+name: Local Docker host acceptance
+
+on:
+  push:
+    branches: [test/local-docker-host]
+    paths: [.github/workflows/local-docker-host-acceptance.yaml]
+
+permissions:
+  contents: read
+
+env:
+  RUN_IMAGE: ghcr.io/atls/builder-python-run@sha256:2e1df377ea3dd3bc2c7bd9f2c7566667e59c622f32d72f4fd96995cdaf782dcb
+  BUILDER: ghcr.io/atls/builder-python@sha256:634a1c6d0048ae96b74534fde94e26318d7fde37b8b717d6efa770d00b3e18e8
+  IMAGE: localhost/buildpacks-docker-host:acceptance
+
+jobs:
+  verify:
+    if: github.repository == 'atls/buildpacks'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833
+        id: daemon
+        with:
+          daemon-config: '{"features":{"containerd-snapshotter":false}}'
+      - uses: buildpacks/github-actions/setup-pack@v6.3.0
+        with:
+          pack-version: 0.41.0
+      - name: Confirm independent daemons and prepare the fixture
+        env:
+          SOCKET: ${{ steps.daemon.outputs.sock }}
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(docker --host "$SOCKET" version --format '{{.Server.Os}}/{{.Server.Arch}}')" = linux/amd64
+          test "$(docker --host "$SOCKET" info --format '{{.Driver}}')" = overlay2
+          test "$(docker --host "$SOCKET" info --format '{{.ID}}')" != "$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')"
+          mkdir fixture
+          printf '[_]\nschema-version = "0.2"\n' > fixture/project.toml
+          printf 'idna==3.10\n' > fixture/requirements.txt
+          printf 'web: python -m http.server 8080\n' > fixture/Procfile
+      - name: Reproduce the failure without the lifecycle endpoint
+        env:
+          DOCKER_HOST: ${{ steps.daemon.outputs.sock }}
+        run: |
+          if pack build "${IMAGE%:*}:baseline" --path fixture --builder "$BUILDER" --run-image "$RUN_IMAGE" --trust-builder --trust-extra-buildpacks > "$RUNNER_TEMP/baseline.log" 2>&1; then
+            echo 'Unexpectedly exported without the explicit lifecycle endpoint'
+            exit 1
+          fi
+          grep -F 'get run image top layer SHA: image has no layers' "$RUNNER_TEMP/baseline.log" || { tail -n 50 "$RUNNER_TEMP/baseline.log"; exit 1; }
+      - name: Build with the action
+        id: app
+        uses: atls/buildpacks/images@83c99650afd86b755ca5888f1c6108859f95d5e8
+        with:
+          operation: build
+          publish: 'false'
+          image: ${{ env.IMAGE }}
+          path: fixture
+          builder: ${{ env.BUILDER }}
+          runImage: ${{ env.RUN_IMAGE }}
+          dockerHost: ${{ steps.daemon.outputs.sock }}
+          trustExtraBuildpacks: 'true'
+      - name: Verify the image is in the selected daemon and starts
+        env:
+          SOCKET: ${{ steps.daemon.outputs.sock }}
+          RESULT: ${{ steps.app.outputs.image }}
+        run: |
+          test "$RESULT" = "$IMAGE"
+          test "$(docker --host "$SOCKET" image inspect --format '{{.Os}}/{{.Architecture}}' "$RESULT")" = linux/amd64
+          docker --host "$SOCKET" image inspect --format 'result={{.Id}} layers={{len .RootFS.Layers}}' "$RESULT"
+          if docker --host unix:///var/run/docker.sock image inspect "$RESULT" >/dev/null 2>&1; then
+            echo 'Image unexpectedly present in the default daemon'
+            exit 1
+          fi
+          container="$(docker --host "$SOCKET" run --detach --publish 127.0.0.1::8080 "$RESULT")"
+          trap 'docker --host "$SOCKET" rm -f "$container"' EXIT
+          address="$(docker --host "$SOCKET" port "$container" 8080/tcp)"
+          curl --silent --show-error --fail --retry 5 --retry-all-errors --max-time 2 "http://$address/" >/dev/null
