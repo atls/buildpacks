@@ -42,6 +42,10 @@ Pass the directory containing project.toml. Pack keeps its native buildpack
 group, environment and file filters. Do not combine path with workspace or
 buildpack. A run image may be pinned by digest.
 
+For a local build on a runner with a separate Docker daemon, pass its
+unix:///... socket URI as dockerHost. Pack and the lifecycle use the same
+endpoint. Omit dockerHost for the default Docker setup or for publication.
+
 For a pull request, build locally without registry login or production credentials:
 
 ```yaml

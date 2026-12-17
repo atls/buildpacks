@@ -34,6 +34,8 @@ if (args[0] === 'builder') {
       permissions: file?.mode.toString(8).slice(-3),
       inheritedBuildEnv: process.env.BUILD_ENV,
       inheritedActionBuildEnv: process.env.INPUT_BUILDENV,
+      dockerHost: process.env.DOCKER_HOST,
+      dockerContext: process.env.DOCKER_CONTEXT,
     })
   )
   if (process.env.PACK_FAIL === '1') process.exitCode = 7
