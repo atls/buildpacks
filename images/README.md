@@ -16,6 +16,11 @@ requires registry authentication and Docker Buildx.
 Each invocation performs one operation. Building a candidate does not promote
 release channels. The caller verifies the candidate before invoking release.
 
+For ordinary publication, set `exportImage: true` to return `image` as
+`repository@sha256:…`. This uses Pack's `--report-output-dir` and reads
+`image.digest` from `report.toml` with Mike Farah's yq v4. The default
+keeps the input tag. Only a release candidate produces a `release` record.
+
 With explicit targets and `selection: yarn-workspaces`, the action uses the
 project's Yarn version through Corepack to select changed workspaces and their
 dependents. The checkout needs the comparison commit and Yarn 4 configuration,

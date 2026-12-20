@@ -111,8 +111,13 @@ test(
     )
     await verifyLaunch(local)
 
-    await build({ INPUT_IMAGE: `${repository}:main`, INPUT_LATESTIMAGE: `${repository}:latest` })
+    const published = await build({
+      INPUT_IMAGE: `${repository}:main`,
+      INPUT_LATESTIMAGE: `${repository}:latest`,
+      INPUT_EXPORTIMAGE: 'true',
+    })
     const ordinary = await registry.inspect(`${repository}:main`)
+    assert.deepEqual(published, { repository, digest: ordinary.digest })
     assert.equal((await registry.inspect(`${repository}:latest`)).digest, ordinary.digest)
     const ordinaryImage = await pull(ordinary.digest)
     verifyLabels(

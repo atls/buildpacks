@@ -39,12 +39,12 @@ switch (environment.INPUT_OPERATION || 'build') {
     break
   }
   case 'build': {
-    const release = await runBuildAction()
+    const result = await runBuildAction()
     await output(
       'image',
-      release ? `${release.repository}@${release.digest}` : environment.INPUT_IMAGE
+      result ? `${result.repository}@${result.digest}` : environment.INPUT_IMAGE
     )
-    if (release) await output('release', release)
+    if (result && 'type' in result) await output('release', result)
     break
   }
   case 'release': {

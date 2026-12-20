@@ -46,6 +46,7 @@ export interface BuildOptions {
   dockerHost?: string
   trustExtraBuildpacks?: boolean
   publish?: boolean
+  exportImage?: boolean
   buildEnv?: string
   source?: string
   revision?: string

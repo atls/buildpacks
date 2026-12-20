@@ -68,6 +68,10 @@ inputs:
     description: Publish to a registry; false exports a local image for verification
     required: false
     default: 'true'
+  exportImage:
+    description: Return the ordinary publication by digest from the Pack build report
+    required: false
+    default: 'false'
   builder:
     description: Pack builder image
     required: false
@@ -94,7 +98,7 @@ outputs:
     description: Verified package paths
     value: ${{ steps.images.outputs.files }}
   image:
-    description: Local image name or published candidate reference pinned by digest
+    description: Image name, pinned by digest for candidates and ordinary builds with exportImage
     value: ${{ steps.images.outputs.image }}
   release:
     description: Candidate release record for consumer verification
@@ -137,6 +141,7 @@ runs:
         INPUT_DOCKERHOST: ${{ inputs.dockerHost }}
         INPUT_TRUSTEXTRABUILDPACKS: ${{ inputs.trustExtraBuildpacks }}
         INPUT_PUBLISH: ${{ inputs.publish }}
+        INPUT_EXPORTIMAGE: ${{ inputs.exportImage }}
         INPUT_BUILDER: ${{ inputs.builder }}
         INPUT_BUILDPACK: ${{ inputs.buildpack }}
         INPUT_BUILDENV: ${{ inputs.buildEnv }}
