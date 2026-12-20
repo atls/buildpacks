@@ -33,6 +33,7 @@ export const buildImage = async ({
   dockerHost,
   trustExtraBuildpacks = false,
   publish = true,
+  exportImage = false,
   buildEnv = '',
   source,
   revision,
@@ -62,6 +63,8 @@ export const buildImage = async ({
     throw new Error('dockerHost requires a Unix socket endpoint and a local build')
   }
   const release = releaseType ? releasePlan(releaseType, releaseVersion || '', stableLatest) : null
+  if (exportImage && (!publish || release))
+    throw new Error('Image export requires an ordinary publication')
   const labels = applicationLabels(source, revision, release?.version)
   if (labels && projectPath) throw new Error('Application image labels require a Yarn build')
   if (release) {
@@ -86,7 +89,7 @@ export const buildImage = async ({
       delete packEnvironment.DOCKER_CONTEXT
     }
 
-    if (buildEnv || labels) {
+    if (buildEnv || labels || exportImage) {
       temporaryDirectory = await mkdtemp(join(temporaryRoot, 'atls-pack-build-'))
     }
 
@@ -167,6 +170,7 @@ export const buildImage = async ({
     if (!projectPath) args.push('--env', 'SKILLS_NPM_TOKEN')
     if (publish) args.push('--publish')
     if (publish && !release && latestImage) args.push('--tag', latestImage)
+    if (exportImage && temporaryDirectory) args.push('--report-output-dir', temporaryDirectory)
 
     if (buildEnv && temporaryDirectory) {
       const environmentFile = join(temporaryDirectory, 'env')
@@ -188,6 +192,19 @@ export const buildImage = async ({
         }
       })
     })
+    if (exportImage && temporaryDirectory) {
+      const { stdout } = await execute('yq', [
+        '-p',
+        'toml',
+        '-er',
+        '.image.digest',
+        join(temporaryDirectory, 'report.toml'),
+      ])
+      return {
+        repository: checkRepository(image.replace(/:[^/:]+$/, '')),
+        digest: checkDigest(stdout.trim()),
+      }
+    }
     if (release) {
       const candidate = await client.inspect(image)
       if (!candidate) throw new Error('Published candidate is unavailable')
@@ -234,6 +251,7 @@ export const runBuildAction = async (environment = process.env, options = {}) =>
     dockerHost: environment.INPUT_DOCKERHOST,
     trustExtraBuildpacks: environment.INPUT_TRUSTEXTRABUILDPACKS === 'true',
     publish: environment.INPUT_PUBLISH !== 'false',
+    exportImage: environment.INPUT_EXPORTIMAGE === 'true',
     buildEnv: environment.INPUT_BUILDENV,
     source: environment.INPUT_SOURCE,
     revision: environment.INPUT_REVISION,

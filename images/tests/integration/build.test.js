@@ -28,6 +28,39 @@ test('legacy publication passes the selected workspace and both explicit tags to
   assert.equal(args[args.indexOf('--tag') + 1], options.latestImage)
   assert.equal(args.filter((argument) => argument === '--tag').length, 1)
   assert.ok(args.includes('--publish'))
+  assert.ok(!args.includes('--report-output-dir'))
+})
+
+test('ordinary image export returns the Pack digest without a release record', async (context) => {
+  const { options, readInvocation } = await createPublisher(context)
+  await symlink(options.pack, join(options.path, 'pack'))
+  const output = join(options.path, 'github-output')
+  const digest = `sha256:${'b'.repeat(64)}`
+  await execute(process.execPath, [new URL('../../action.js', import.meta.url).pathname], {
+    env: {
+      PATH: `${options.path}:${process.env.PATH}`,
+      GITHUB_WORKSPACE: options.path,
+      GITHUB_OUTPUT: output,
+      INPUT_IMAGE: 'localhost:5000/app:revision',
+      INPUT_LATESTIMAGE: 'localhost:5000/app:latest',
+      INPUT_BUILDER: options.builder,
+      INPUT_BUILDPACK: options.buildpack,
+      INPUT_WORKSPACE: options.workspace,
+      INPUT_EXPORTIMAGE: 'true',
+      PACK_LOG_FILE: options.environment.PACK_LOG_FILE,
+      PACK_REPORT: `[image]\ndigest = "${digest}"\n`,
+    },
+  })
+  assert.equal(await readFile(output, 'utf8'), `image=localhost:5000/app@${digest}\n`)
+  const { args } = await readInvocation()
+  await assert.rejects(access(args[args.indexOf('--report-output-dir') + 1]), { code: 'ENOENT' })
+})
+
+test('an image export cannot fall back to a tag when Pack omits the digest', async (context) => {
+  const { options, readInvocation } = await createPublisher(context)
+  await assert.rejects(buildImage({ ...options, exportImage: true }))
+  const { args } = await readInvocation()
+  await assert.rejects(access(args[args.indexOf('--report-output-dir') + 1]), { code: 'ENOENT' })
 })
 
 test('build inputs use a private file removed after successful Pack execution', async (context) => {
