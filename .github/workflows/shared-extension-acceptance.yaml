@@ -1,0 +1,32 @@
+name: Shared migration PR acceptance
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  extensions:
+    if: github.repository == 'atls/buildpacks' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/shared-extension-runtime'
+    uses: atls/shared/.github/workflows/pack-image.yaml@f8cad4f88733e6459d7e6120269d1b3cdff3ccc3
+    with:
+      targets: '[{"workspace":"@fixture/extension-acceptance","imageName":"htop","pathsInclude":["acceptance/shared/extensions/**"],"pathsExclude":[]}]'
+      publish: false
+      registryURL: ghcr.io
+      registryUser: ${{ github.actor }}
+      project: atls/shared-extension-acceptance
+      lifecycleImage: ghcr.io/atls/shared-extension-acceptance/lifecycle@sha256:57ccded431a105f68512f6cda151b6f23ebd0551e573910c8be4d5f90d49cb93
+    secrets:
+      buildEnv: BP_REQUIRE=htop
+
+  defaults:
+    if: github.repository == 'atls/buildpacks' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/shared-extension-runtime'
+    uses: atls/shared/.github/workflows/pack-image.yaml@f8cad4f88733e6459d7e6120269d1b3cdff3ccc3
+    with:
+      targets: '[{"workspace":"@fixture/extension-acceptance","imageName":"default","pathsInclude":["acceptance/shared/extensions/**"],"pathsExclude":[]}]'
+      publish: false
+      registryURL: ghcr.io
+      registryUser: ${{ github.actor }}
+      project: atls/shared-extension-acceptance

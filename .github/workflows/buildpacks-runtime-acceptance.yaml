@@ -1,0 +1,39 @@
+name: Published Buildpacks runtime acceptance
+
+on:
+  push:
+    branches: [test/shared-extension-runtime]
+    paths: [.github/workflows/buildpacks-runtime-acceptance.yaml]
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    if: github.repository == 'atls/buildpacks'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 67d773f52ec897a31b0dab85fa9ef7b54385e683
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+      - uses: buildpacks/github-actions/setup-pack@v6.1.1
+        with:
+          pack-version: 0.40.9
+      - name: Verify published Node 24 and 26 application images
+        env:
+          PACK_SMOKE_BUILDER_24: ghcr.io/atls/builder-base@sha256:4e44b9e20f0dc279b4bfac78965dca986ebbba5e2862d7e7dce762ec64c8eebd
+          PACK_SMOKE_BUILDER_26: ghcr.io/atls/builder-base@sha256:26273f43fef0471a55724144d1ba3be5ed96098e44af91bb28d531a17dc14a1a
+          PACK_SMOKE_RUN_IMAGE_24: ghcr.io/atls/stack-node@sha256:4f829b8aca1afa495da8c474efaaf2bb654026429d2c105e1929116e1db16967
+          PACK_SMOKE_RUN_IMAGE_26: ghcr.io/atls/stack-node@sha256:1afab3daba8ca06b6223069cea6a8ab86785063d0258d117cf5343583d6371a3
+          PACK_SMOKE_BUILDPACK: ghcr.io/atls/buildpack-yarn-workspace@sha256:dcc60c16bae635659369562b311e587369d2da710b78ce82716227fc4527fdd7
+          PACK_SMOKE_LIFECYCLE_IMAGE: ghcr.io/atls/shared-extension-acceptance/lifecycle@sha256:57ccded431a105f68512f6cda151b6f23ebd0551e573910c8be4d5f90d49cb93
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(docker version --format '{{.Server.Arch}}')" = amd64
+          corepack enable
+          node --test --test-name-pattern '^(workspace-root-raijin|workspace-global|with-extensions|without-extensions)$' \
+            buildpacks/yarn/tests/integration/pack.test.ts

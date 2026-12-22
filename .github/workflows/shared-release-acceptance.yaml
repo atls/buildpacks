@@ -1,0 +1,134 @@
+name: Shared migration release acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-release-fixture-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  TEST_REPOSITORY: ghcr.io/atls/shared-extension-acceptance/targets-${{ github.run_id }}-${{ github.run_attempt }}-htop
+  TEST_VERSION: 0.0.0-beta.${{ github.run_id }}.${{ github.run_attempt }}
+  TEST_WORKSPACE: '@fixture/extension-acceptance'
+  TEST_MATRIX: '[{"workspace":"@fixture/extension-acceptance","imageName":"htop"}]'
+
+jobs:
+  candidate:
+    if: github.repository == 'atls/buildpacks'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4.0.0
+      - uses: buildpacks/github-actions/setup-pack@v6.1.1
+        with:
+          pack-version: 0.40.9
+      - run: pack config lifecycle-image ghcr.io/atls/shared-extension-acceptance/lifecycle@sha256:57ccded431a105f68512f6cda151b6f23ebd0551e573910c8be4d5f90d49cb93
+      - id: candidate
+        uses: atls/buildpacks/images@buildpack-root-2.0.0
+        with:
+          operation: build
+          repository: ${{ env.TEST_REPOSITORY }}
+          releaseType: beta
+          releaseVersion: ${{ env.TEST_VERSION }}
+          workspace: ${{ env.TEST_WORKSPACE }}
+          builder: ghcr.io/atls/builder-base:24-2.0.0
+          buildpack: ghcr.io/atls/buildpack-yarn-workspace:2.0.0
+          buildEnv: BP_REQUIRE=htop
+      - uses: atls/shared/.github/actions/images/candidate@ae40107bb49cf8c1759294affe908f4957cae800
+        with:
+          release: ${{ steps.candidate.outputs.release }}
+          workspace: ${{ env.TEST_WORKSPACE }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-release-0
+          path: ${{ runner.temp }}/image-release/release.json
+          if-no-files-found: error
+          retention-days: 7
+
+  promotion:
+    needs: candidate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-release-*
+          path: ${{ runner.temp }}/image-releases
+      - id: candidates
+        uses: atls/shared/.github/actions/images/collect@ba578f8660e63279707f6a7c6bae2293f1ec988d
+        with:
+          matrix: ${{ env.TEST_MATRIX }}
+          directory: ${{ runner.temp }}/image-releases
+      - uses: docker/login-action@v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4.0.0
+      - uses: regclient/actions/regctl-installer@1516fd3e2a1a415d6617e139f0b07a490db3bd9c
+        with:
+          release: v0.12.0
+      - name: Verify the candidate digest before promotion
+        env:
+          RELEASES: ${{ steps.candidates.outputs.releases }}
+        run: |
+          test "$(uname -m)" = x86_64
+          digest="$(jq -er --arg repo "$TEST_REPOSITORY" --arg version "$TEST_VERSION" '
+            select(length == 1) | .[0] |
+            select(.repository == $repo and .version == $version and .type == "beta") |
+            .digest | select(test("^sha256:[a-f0-9]{64}$"))' <<< "$RELEASES")"
+          repo_tags="$(regctl tag ls "$TEST_REPOSITORY")"
+          test -n "$repo_tags"
+          for tag in "$TEST_VERSION" beta latest; do
+            if grep -Fxq "$tag" <<< "$repo_tags"; then exit 1; fi
+          done
+          ref="$TEST_REPOSITORY@$digest"
+          echo "Verified source candidate: $ref"
+          docker pull "$ref"
+          docker run --rm --entrypoint htop "$ref" --version
+          test "$(docker run --rm --entrypoint id "$ref" -u)" = 1000
+          container="$(docker run --detach --publish 127.0.0.1::3000 --env PORT=3000 "$ref")"
+          trap 'docker rm --force "$container"' EXIT
+          port="$(docker port "$container" 3000/tcp)"
+          test "$(curl --fail --silent --show-error --retry 10 --retry-all-errors "http://$port")" = shared-extension-ok
+      - id: release
+        uses: atls/buildpacks/images@buildpack-root-2.0.0
+        with:
+          operation: release
+          releases: ${{ steps.candidates.outputs.releases }}
+      - name: Verify exact and beta tags in GHCR
+        env:
+          RELEASES: ${{ steps.candidates.outputs.releases }}
+          PUBLISHED: ${{ steps.release.outputs.releases }}
+        run: |
+          exact="$TEST_REPOSITORY:$TEST_VERSION"
+          exact_digest="$(regctl manifest digest "$exact")"
+          test "$(regctl manifest digest "$TEST_REPOSITORY:beta")" = "$exact_digest"
+          repo_tags="$(regctl tag ls "$TEST_REPOSITORY")"
+          test -n "$repo_tags"
+          if grep -Fxq latest <<< "$repo_tags"; then exit 1; fi
+          source="$TEST_REPOSITORY@$(jq -er '.[0].digest' <<< "$RELEASES")"
+          regctl manifest get "$exact@$exact_digest" --format raw-body |
+            jq -e --arg source "$source" --arg version "$TEST_VERSION" '
+              .annotations["io.atls.release.source"] == $source and
+              .annotations["io.atls.release.type"] == "beta" and
+              .annotations["org.opencontainers.image.version"] == $version'
+          jq -e --arg exact "$exact" --arg digest "$exact_digest" --arg beta "$TEST_REPOSITORY:beta" '
+            length == 1 and .[0].image == $exact and .[0].digest == $digest and .[0].channels == [$beta]' <<< "$PUBLISHED"
+          echo "Promotion verified: $exact@$exact_digest and beta; no latest"
