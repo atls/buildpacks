@@ -56,6 +56,22 @@ test('ordinary image export returns the Pack digest without a release record', a
   await assert.rejects(access(args[args.indexOf('--report-output-dir') + 1]), { code: 'ENOENT' })
 })
 
+test('image export can publish just the versioned tag', async (context) => {
+  const { options, readInvocation } = await createPublisher(context)
+  const digest = `sha256:${'b'.repeat(64)}`
+  const result = await buildImage({
+    ...options,
+    latestImage: undefined,
+    exportImage: true,
+    environment: { ...options.environment, PACK_REPORT: `[image]\ndigest = "${digest}"\n` },
+  })
+  const { args } = await readInvocation()
+  assert.equal(args[1], options.image)
+  assert.ok(args.includes('--publish'))
+  assert.ok(!args.includes('--tag'))
+  assert.deepEqual(result, { repository: options.image.replace(/:[^/:]+$/, ''), digest })
+})
+
 test('an image export cannot fall back to a tag when Pack omits the digest', async (context) => {
   const { options, readInvocation } = await createPublisher(context)
   await assert.rejects(buildImage({ ...options, exportImage: true }))
