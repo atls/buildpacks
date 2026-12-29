@@ -74,7 +74,7 @@ export const buildImage = async ({
   } else if (repository || releaseVersion || stableLatest) {
     throw new Error('Release inputs require a release type')
   }
-  if (!image || (publish && !release && !latestImage) || !builder) {
+  if (!image || (publish && !release && !latestImage && !exportImage) || !builder) {
     throw new Error('Pack publication requires both image tags or a release, and a builder')
   }
 
